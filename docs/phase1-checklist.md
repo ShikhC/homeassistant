@@ -3,7 +3,7 @@
 Tick in order. Each step names its runbook.
 
 ## Before going to the farm
-- [ ] Buy UPS, 3 × MINI-ZB2GS, 5 V USB adapter, weather hoods (docs/shopping-list.md).
+- [ ] Buy UPS, 5 V USB adapter, weather hoods (docs/shopping-list.md).
 - [ ] Install the Companion app and Tailscale on every phone.
 - [x] `scripts/validate.sh` passes on the Mac.
 
@@ -30,10 +30,14 @@ Tick in order. Each step names its runbook.
 ## Pair devices (addons/zigbee2mqtt.md "Pair and name")
 Order: `living`, `bedroom`, `kitchen`, `toilet_first`, `ext_north`,
 `ext_east`, `ext_south`, `ext_west`, `bathroom_ground`, `storage`,
-`storage_fans_a`, `storage_fans_b`, `storage_fans_c`, `stairwell`, `roof`,
-`siren`, `pump`, then `door_main`, `door_storage`, `door_stairs`,
-`door_roof`, `presence_north`, `presence_east`, `presence_south`,
-`presence_west`.
+`stairwell`, `roof`, `siren`, `pump`, `pump_2hp`, then `door_main`,
+`door_storage`, `door_stairs`, `door_roof`, `door_pump_room`,
+`door_balcony`, `presence_north`, `presence_east`, `presence_south`,
+`presence_west`, `flood_pump_room`, `climate_pump_room`,
+`storage_buttons_a`, `storage_buttons_b`, `garden_tap`.
+The storage fans (`storage_fans_a`, `storage_fans_b`) are 4CH Pro R3 on
+ESPHome, not Zigbee; they are flashed and adopted in the ESPHome add-on.
+The irrigation devices follow the irrigation spec.
 - [ ] Each device renamed in Z2M, `status: paired` in `inventory/devices.yaml`.
 - [ ] Settings → Areas: create Exterior North/East/South/West, Living Room,
       Bedroom, Kitchen, Toilet, Ground Bathroom, Storage, Stairwell, Roof,

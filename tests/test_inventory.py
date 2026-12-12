@@ -36,15 +36,23 @@ def test_owned_not_exceeded():
 
 def test_budget_matches_spec():
     b = inventory.budget(INV)
-    assert b["MINI-ZB2GS"]["to_buy"] == 3
+    assert b["MINI-ZB2GS"]["to_buy"] == 0
     assert b["MINI-ZB2GS"]["spare"] == 0
+    assert b["BASIC-ZB1GSP"]["spare"] == 0
     assert b["SNZB-03PR2"]["spare"] == 0
     assert b["SNZB-04PR1"]["spare"] == 0
-    assert inventory.spare_outputs(INV) == ["storage_fans_c.l2"]
+    assert b["SNZB-04P"]["spare"] == 2
+    assert b["4CH-PRO-R3"]["spare"] == 2
+    assert inventory.spare_outputs(INV) == [
+        "storage_fans_b.l2",
+        "storage_fans_b.l3",
+        "storage_fans_b.l4",
+    ]
 
 
 def test_total_outputs():
-    assert inventory.total_outputs(INV) == 26  # 25 needed + 1 spare
+    # 21 Zigbee + 8 storage-fan Wi-Fi (3 spare) + 8 irrigation controller
+    assert inventory.total_outputs(INV) == 37
 
 
 def test_render_markdown_lists_every_device():

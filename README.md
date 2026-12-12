@@ -23,7 +23,8 @@ the box; state comes back as exports the user shares (git-ignored by default).
 
 1. Core: MQTT, Zigbee2MQTT, pairing, Tailscale, UPS, HACS.
 2. Security: alarm panel, siren, perimeter lights, notifications, dashboard.
-3. Pump: remote control, phase-loss protection, energy.
+3. Pumps and drip irrigation: pump-room irrigation controller, 2 hp pump,
+   fertigation (`docs/superpowers/specs/2026-12-12-drip-irrigation-design.md`).
 4. Cameras.
 
 Phase 1 runbook: `docs/phase1-checklist.md`.

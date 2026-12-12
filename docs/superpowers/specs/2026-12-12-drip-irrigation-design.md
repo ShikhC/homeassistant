@@ -1,0 +1,380 @@
+# Drip Irrigation and Pump Control — Design
+
+**Date:** 2026-12-12
+**Status:** Agreed in conversation. Pump-test figures (§3.3) and Jain's
+revised bill (§3.4) are pending; every value marked **TBD** waits on them.
+**Owner:** schowdhary
+**Related:** `2026-10-12-farm-security-ha-design.md` (house, security,
+2 HP pump). This document replaces that spec's control of the 7.5 hp pump.
+
+## 1. Purpose
+
+Automate drip irrigation and fertigation on 6 acres from Home Assistant,
+with every protection for pump and pipes enforced on a wired controller in
+the pump room, not over the network.
+
+Success means:
+
+- Each zone gets its daily volume, measured by a water meter, without
+  anyone at the starter. Water missed during a power cut is run when power
+  returns.
+- The 7.5 hp pump never runs with every valve closed, on two phases, with no
+  flow, or into a burst pipe, even if Home Assistant (HA) or the network is
+  down.
+- Fertiliser doses are measured by weight and can never run away.
+- Everything degrades to manual: the starter's MANUAL position and the
+  solenoid valves' manual-open screws irrigate with no electronics at all.
+
+Not in scope: organic brews through the drip (applied by hand), solar
+pumping (provisions only, §4), phase 2 automation beyond spare capacity.
+
+## 2. Site and water
+
+| Item | Value |
+|---|---|
+| Land | 10 acres near Moradabad, UP. Loam, pH 7.1, slope about 1.6° (open-data land report, 18 Nov 2026) |
+| Phase 1 drip | 6 acres (2.40 ha), vegetables |
+| Phase 2 | about 4 acres south of the pump room, later |
+| Climate | 1,155 mm rain, 84 % June–September; 9 dry months; May peak about 7 mm/day evaporation; 20 days a year above 40 °C |
+| Pump 1 | 7.5 hp 3-phase submersible, set at 160–180 ft. Drives the drip |
+| Pump 2 | 2 hp submersible, set at 260 ft, 3–4 m³/h estimated. House, garden and tank; never the drip |
+| Water level | Static level stands just below ground level, so lift is small and most pump head appears as pressure |
+| Pump room | 10 m south of the house, 9 × 11 ft outside, 10-inch walls. Both pump starters live here |
+| House G+1 | HA server, meter box, internet, router, 16-port PoE switch |
+
+## 3. Hydraulics (Jain Irrigation, under subsidy)
+
+### 3.1 Layout
+
+| Parameter | Value | Note |
+|---|---|---|
+| Crop spacing | 1.2 m rows × 0.30 m drippers | Chosen for the maximum subsidy |
+| Laterals | 16 mm inline, Class II | About 3,370 m per acre |
+| Zones | 6 × 1 acre | Each with its own 75 mm feeder from a central manifold in the pump room |
+| Drippers per zone | about 11,240 | |
+| Dripper flow | **TBD** (1, 1.6 or 2 LPH) | Decided from §3.3 |
+| Zones running at once | **TBD** (1 or 2) | Decided from §3.3; the controller defaults to 1 |
+
+Zone flow by dripper choice:
+
+| Dripper | 1 zone | 2 zones |
+|---|---|---|
+| 1 LPH | 11.2 m³/h | 22.5 m³/h |
+| 1.6 LPH | 18.0 m³/h | 36.0 m³/h |
+| 2 LPH | 22.5 m³/h | 45.0 m³/h |
+
+Two zones at once needs 1 LPH drippers and at least 25 m³/h from the
+7.5 hp at drip pressure.
+
+### 3.2 Head unit (in the pump-room extension)
+
+Order from the pump: non-return valve per pump, pressure-relief valve,
+hydrocyclone, pressure port P1, venturi injector branch, disc filter,
+pressure port P2, pulse water meter, manifold with 6 zone valves and capped
+stubs for phase 2.
+
+- **Hydrocyclone:** one, sized to the real flow (about 20–25 m³/h), with a
+  sand chamber that drains to the extension floor.
+- **Filter:** 120-mesh disc filter. The injector joins before it.
+- **Pressure relief:** set below the 4 kg/cm² rating of the 75 mm PVC
+  (about 3.5 bar, Jain to confirm). The deep submersible can exceed the
+  pipe rating against a closed valve.
+- **Zone valves:** 6 × solenoid, 24 V AC, normally closed, manual-open
+  screw, flow-control knob, rated 10 bar or more. Sized to zone flow,
+  likely 2–2.5", not to the pipe. A manual ball valve on each zone for
+  servicing.
+- **Air/vacuum release valve** at the high point of each zone's submain.
+- **Flush valve** at the end of each submain (6).
+- **Venturi suction line:** ball valve, non-return valve, and the
+  fertigation solenoid (24 V AC, NC) worked by the controller.
+- **Phase 2:** 4 capped manifold stubs.
+
+### 3.3 Pump test (2026-12-13)
+
+Method: run each pump 10–15 min first, then time 3–5 min into the
+rectangular tank. Flow (m³/h) = length × width × rise (m) × 60 ÷ minutes.
+Note the starter's ammeter reading and voltage. If possible, repeat with a
+gauge and gate valve throttled to 2.5 kg/cm²; that figure is the design
+flow.
+
+| Measurement | 7.5 hp | 2 hp |
+|---|---|---|
+| Static water level | TBD | TBD |
+| Level after 10–15 min | TBD | TBD |
+| Open-discharge flow | TBD | TBD |
+| Flow at 2.5 kg/cm² | TBD | TBD |
+| Current, voltage | TBD | TBD |
+| Sand or cloudy at start | TBD | TBD |
+
+### 3.4 Jain bill
+
+The 2026-12-06 estimate (₹4.34 lakh with GST, farmer share ₹1.68 lakh at
+80 %) still showed 9 zones and no solenoids. The additions in §3.2 have
+been sent to Jain. Pending a revised bill:
+
+- 6 zone and 6 flush valves instead of 9 of each, and shorter 75 mm feeders.
+- One right-sized hydrocyclone and a disc filter instead of 2 × 50 m³/h
+  hydrocyclones and screens.
+- Solenoids, non-return valves, relief valve, per-zone air/vacuum valves,
+  pressure ports, meter slot, phase 2 stubs.
+- Dripper flow stated.
+- The ₹2,798 gap between "Total (A+B+C+D)" and "Total cost with G.S.T.".
+
+Jain supplies and fits every drip part, so one warranty covers the head unit.
+
+## 4. Power
+
+- **Grid 3-phase only** for the 7.5 hp. Power cuts are frequent, so the
+  controller fits irrigation into whatever supply arrives (§6.3).
+- **Control panel on the house inverter** (about 30–50 W): controller,
+  power supplies, phase-relay monitoring, THR320D. The motors stay on grid.
+  The controller stays online through a cut and reports grid loss.
+- **2 hp pump** may run on a diesel generator for the house during cuts. It
+  can't pressurise a drip zone (3–4 m³/h ≈ 0.3 LPH per dripper), so it
+  never feeds the drip. The two pumps never run at once.
+- **Solar later (not now):** keep room for about 7–10 kWp near the pump
+  room, wall space for a solar pump controller (VFD), a spare conduit to the
+  array spot, and a changeover-ready starter panel. A solar VFD can usually
+  drive the existing motor. Check the PM-KUSUM subsidy when the time comes.
+
+## 5. Controller
+
+### 5.1 Hardware (buy in India)
+
+| Part | Role |
+|---|---|
+| Waveshare ESP32-S3-ETH-8DI-8RO | The controller. ESPHome, Ethernet, 8 relays (10 A, 250 V AC), 8 isolated inputs, RS485, 7–36 V DC. The PoE variant is not needed |
+| Waveshare Modbus RTU Analog Input 8CH | Reads 4–20 mA sensors on RS485, 7–36 V DC |
+| Phase 2: Waveshare Modbus RTU Relay 8CH or 16CH | Extra zones and the flush valve on the same RS485 line |
+
+Not to be confused with the Waveshare "Modbus POE ETH Relay (B)", which has
+fixed firmware and can't hold the safety rules.
+
+### 5.2 I/O map
+
+| Terminal | Connected to |
+|---|---|
+| R1 | 7.5 hp start: coil of a 24 V DC interposing relay whose contact sits in the starter's AUTO path |
+| R2–R7 | Zone 1–6 solenoids (24 V AC) |
+| R8 | Fertigation solenoid (24 V AC) |
+| DI1 | Water meter pulse (reed contact) |
+| DI2 | 3-phase OK: phase-failure relay auxiliary contact |
+| DI3 | Selector switch in AUTO: auxiliary contact on the MANUAL–OFF–AUTO selector |
+| DI4 | Pump running: auxiliary contact on the pump contactor |
+| DI5 | Overload or E-STOP tripped: auxiliary contacts |
+| DI6 | Fertiliser-tank low float (optional) |
+| DI7–DI8 | Spare |
+| RS485 | Analog module (AI1 = P1 before filter, AI2 = P2 after filter, AI3–AI8 spare); phase 2 relay module |
+
+Spare relays: none in phase 1. The phase 2 relay module adds 8–16.
+
+### 5.3 Integration
+
+- ESPHome device name `irrigation`, built with the ESPHome Device Builder
+  add-on, discovered by HA's ESPHome integration over the LAN.
+- The relays are internal to the firmware. HA never switches the pump or a
+  valve directly; it calls board actions `run_zone(zone, litres)`,
+  `stop_all`, and `dose(zone, kg, max_s)`.
+- Entities exposed (indicative): P1/P2 pressure (bar), flow (m³/h), total
+  water (m³), grid OK, AUTO selected, pump running, active zone, per-zone
+  valve state, fault text, and "HA last seen".
+- ESPHome's built-in web page on the LAN lets a phone on farm Wi-Fi run or
+  stop a zone with HA down.
+
+## 6. Rules on the controller
+
+These run on the board whatever HA is doing. Defaults are commissioning
+starting points, adjusted after the first weeks of data.
+
+### 6.1 Safety
+
+| Rule | Default |
+|---|---|
+| Pump may start only with a zone valve open, 3-phase OK and AUTO selected | always |
+| Order | Open valve, wait 3 s, start pump; stop pump, wait 5 s, close valve |
+| Start check | 30 s after start: flow ≥ 50 % of the zone's baseline and pressure normal, else all off + fault |
+| No flow while running | flow ≈ 0 for 20 s: all off + fault |
+| Burst | flow > 130 % of baseline and P2 < 70 % of baseline for 30 s: all off + fault |
+| Overpressure | P2 > 3.2 bar for 5 s: all off + fault (relief valve about 3.5 bar) |
+| Pump running without command, or commanded but not running | DI4 disagrees with R1 for 10 s: all off + fault |
+| Sensor fault | any 4–20 mA loop < 3.5 mA or > 20.5 mA: all off + fault |
+| RS485 lost | no reply from the analog module for 10 s: all off + fault |
+| Grid lost | DI2 drops: R1 off at once, valves close after 5 s, the zone's progress is kept |
+| Zones at once | 1 (raise to 2 only if §3.3 allows) |
+| Faults latch | until cleared from HA or the board's web page |
+
+### 6.2 Fertigation cap
+
+R8 opens only while its zone is running with normal flow. It closes on HA's
+weight-based stop, or at the time cap (1.5 × the expected dose time),
+whichever comes first, and whenever zone flow stops.
+
+### 6.3 Guarded auto-resume
+
+After a cut, a run resumes on its own only when all of these hold:
+
+- 3-phase has been OK for 3 min (adjustable 2–5).
+- Only the volume still owed for today is run.
+- The start check in §6.1 passes.
+- The time is inside the allowed window (default all day, adjustable).
+- Auto-run is not blocked by the dashboard switch.
+
+Every start is announced on phones.
+
+### 6.4 Fallback schedule
+
+If HA has been unseen for 24 h, each zone runs once a day for a fixed
+seasonal volume stored on the board (set from HA while it is up), inside
+the allowed window, with every rule above. HA takes over when it returns.
+
+## 7. Home Assistant's part
+
+- **Schedules and water owed:** a daily target volume per zone from season
+  and weather, a rain skip, and carry-over of volume missed during cuts.
+- **Soil feedback:** the indicator zone's moisture trend (§8) nudges every
+  zone's target up or down.
+- **Fertigation programs:** dose per zone in kg; stop by weight (§9).
+- **History:** per-zone flow and pressure baseline; slow-clog and
+  filter-ΔP trends; alert when the gap across the filter (P1 − P2) exceeds
+  0.5 bar.
+- **Notifications:** every start, finish, fault, and "probe disturbed".
+- **Dashboard:** an Irrigation view with zones, live P1/P2/flow, the active
+  run, today's volumes, the dose tank weight, faults, the auto-run block
+  switch and the allowed window.
+- **Remote access** through Tailscale, as for the rest of the farm. The
+  caretaker can see status, run a zone by hand and stop everything, but not
+  change schedules, doses or safety settings (security spec §3).
+
+Package `config/packages/irrigation.yaml` is written in the irrigation
+phase; entity names are fixed then.
+
+## 8. Sensing
+
+| Sensor | Where | How |
+|---|---|---|
+| 2 × 4–20 mA pressure transmitter, 0–10 bar, G1/4 (Pro-Range PR15C-PA-010 class, about ₹2,000) | P2 required; P1 recommended (adds the automatic filter-ΔP alert; without it, read Jain's manual gauges). Each with an isolation valve and a snubber | Analog module AI1/AI2; 24 V loop. Check the transmitter's minimum supply voltage on its datasheet |
+| Pulse water meter, sized to the head unit | After the disc filter | DI1 |
+| Phase-failure relay | Pump starter panel | Contact in series with the coil; auxiliary contact to DI2 |
+| MS01 + THR320D | Indicator zone: the drip zone nearest the control room, about 6 m | THR320D inside the control room; probe 15–20 cm deep, 10 cm from a dripper, a few rows in from the edge and clear of the roof's drip line; the plug joint kept indoors or sealed. Into HA via SonoffLAN (HACS) |
+| SenseCAP S2108 (moisture, temperature, EC) | Portable: weekly spot checks in the other zones, kept indoors | LoRaWAN through the SenseCAP M2 gateway, both set to **IN865**. At least a few hours, ideally overnight, before a reading counts; uplink 5–10 min while deployed |
+| Handheld EC/TDS pen | Borewell water | Test now, as the land report asks |
+
+A probe reading suddenly near-zero moisture, or air-like temperature swings,
+means it was pulled out; HA notifies.
+
+## 9. Fertigation
+
+- **Soluble fertilisers only** through the venturi, injected before the disc
+  filter. Organic brews (JLF, JMS, jeevamrut) are applied by hand.
+- **Dose by weight:** a 100–150 L stock tank stands on the M5Stack Scale Kit
+  (4 load cells, up to 200 kg) under a stiff plate, with slack hoses. Tare
+  before each dose; dose = weight before − weight after. HA closes R8 at
+  the target and before the tank runs dry.
+- **Sequence in each zone run:** clean water first, then the dose, then
+  10–15 min of clean water.
+- **M5Stack Tough:** local pump-room screen on ESPHome showing the active
+  zone, P1/P2, flow and tank weight. Display and scale reader only; no
+  safety logic.
+
+## 10. Pump room
+
+- **Electrical room** (plastered, about 2.2 × 2.8 m inside): the DIN panel,
+  both starters, the THR320D. Louvred vents high and low; the panel off the
+  sun-facing wall; an SNZB-02WD watches its temperature.
+- **Extension** (iron mesh, insulated or gapped roof): head unit, manifold,
+  fertiliser tank (downwind of the door, never in the electrical room),
+  sloped floor and drain for backflush and hydrocyclone purge, 1 m working
+  space in front of filters and valves, the Aqara flood sensor on the floor.
+- **Security:** a lockable mesh door with an SNZB-04P door sensor.
+- **Penetrations:** every cable through the dividing wall in a sleeve,
+  sealed, with a drip loop on the wet side.
+- **Earthing and surge:** the pump room's own earth pit; surge protection on
+  both pump feeds and on the control panel.
+
+### 10.1 Control panel
+
+230 V (from the inverter circuit) → RCBO/MCB → surge protector → 24 V DC
+PSU (Mean Well HDR-60-24 class) for the controller, the analog module and
+both sensor loops. A separate 24 V AC transformer feeds the solenoids. DIN
+terminals, ferrules on every stranded end, IP65 glands, labelled wires.
+Shielded sensor cables earthed at the panel end only.
+
+## 11. Cables and conduits
+
+### 11.1 Cables
+
+| Link | Cable |
+|---|---|
+| Panel → manifold junction box | 10-core 1.0–1.5 mm² copper (1 common + 8 valves + spares) in PVC conduit; gel-filled connectors at each valve |
+| Transmitters → analog module | 2-core shielded instrument cable, 0.5–0.75 mm² |
+| Water meter → DI1 | 2-core shielded, 0.5 mm² |
+| Controller ↔ analog module | Short twisted pair inside the panel |
+| R1 → interposing relay; auxiliary contacts → DIs | 0.75–1.0 mm² control wire |
+| Mains to the panel | 3-core 2.5 mm² from the inverter circuit |
+| Pump room → house | 2 × outdoor gel-filled Cat6 (one spare) |
+
+### 11.2 Conduits during drip trenching (about mid-January 2027)
+
+Rules: power and low voltage in separate conduits, 300 mm or more apart;
+beside the water pipe, never above it; power 0.6–0.75 m deep with warning
+tape 200–300 mm above; HDPE double-wall or rigid PVC 32–50 mm with long
+bends; a pull rope in every conduit; a draw pit every 30–50 m and at every
+turn; one spare conduit per route; ends sealed; every run photographed and
+measured from fixed points before backfilling.
+
+| Route | Contents |
+|---|---|
+| House ↔ pump room | 2 × Cat6 in one conduit; inverter power in another |
+| Pump room → MS01 zone | MS01 cable in a small conduit |
+| Pump room → phase 2 area | Empty |
+| Pump room → future solar spot | Empty |
+| House → main gate | Empty (or Cat6 now) |
+| Along drip trenches → near each corner | Empty, for floodlights, cameras or a LoRaWAN relay later |
+
+Far-corner floodlights are standalone solar units with motion sensors for
+now; the conduits keep cabling them later open.
+
+## 12. Parts and sourcing
+
+Buy in India: the controller and Modbus modules, transmitters, water meter,
+power supplies, transformer, phase-failure relay, interposing relay, panel
+parts, cables, conduits. Jain supplies all drip parts including solenoids.
+Already owned and carried from the Netherlands: MS01 × 4, RL560 × 4,
+THR320D × 3, S2108, SenseCAP LoRaWAN starter kit (EU868 hardware; set to
+IN865), M5Stack Tough, M5Stack Scale Kit. The DFRobot SEN0257 is not used.
+Quantities: `docs/shopping-list.md`.
+
+## 13. Open items
+
+- Pump-test results → dripper flow, zones at once, design flow, zone
+  baselines (§3.3).
+- Jain's revised bill, checked line by line (§3.4).
+- Relief-valve and overpressure set points with Jain.
+- Confirm the SenseCAP M2 gateway accepts the IN865 plan.
+- Confirm the pressure transmitters run on a 24 V loop with the analog
+  module's input burden.
+- Seasonal fallback volumes, set after the first weeks of data.
+
+## 14. Verification
+
+Run with the electrician and Jain present:
+
+1. **MANUAL:** the starter runs the 7.5 hp with the controller unpowered; a
+   solenoid's manual-open screw waters its zone.
+2. **AUTO run:** `run_zone(1, 2000)` opens zone 1, starts the pump after 3 s,
+   stops at about 2,000 L on the meter, then closes the valve after 5 s.
+3. **No-flow trip:** close zone 1's ball valve during a run: pump off within
+   about 20 s, fault latched, phone notified.
+4. **Overpressure:** throttle downstream until P2 passes the trip point:
+   pump off within 5 s; the relief valve opens before the pipe rating.
+5. **Phase loss:** remove one phase fuse during a run: the phase relay drops
+   the coil at once, DI2 drops, valve closes, fault and notification.
+6. **Auto-resume:** cut the grid during a run, restore it: nothing for 3 min,
+   then the owed volume runs and a start notice arrives.
+7. **Sensor fault:** disconnect P2's loop: all off, fault names the sensor.
+8. **HA down:** stop HA mid-run: the run finishes and stops cleanly; with HA
+   off for 24 h, the fallback runs.
+9. **Dose:** `dose(1, 2, 600)` closes R8 at about 2 kg lost from the tank; pull
+   the scale's Wi-Fi mid-dose and R8 still closes at the time cap.
+10. **Kill switch:** turn `switch.pump` (BASIC-ZB1GSP) off during a run: the
+    motor stops even though R1 is closed.

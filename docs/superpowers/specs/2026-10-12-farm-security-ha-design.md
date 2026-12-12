@@ -2,6 +2,11 @@
 
 **Date:** 2026-10-12
 **Status:** Approved in conversation, pending written review
+**Revised:** 2026-12-12. The siren is 220 V on the house inverter; the
+7.5 hp pump is controlled by the pump-room irrigation controller
+(`2026-12-12-drip-irrigation-design.md`), with the BASIC-ZB1GSP `pump` as a
+remote kill switch; the 2 hp house pump is added (§6); the storage fans
+move to 2 × 4CH Pro R3; new sensors in §2.1 and §4.
 **Owner:** schowdhary
 
 ## 1. Purpose
@@ -17,13 +22,13 @@ Success means:
   and push a critical notification to every phone.
 - A person approaching any side of the house after dark turns on that side's
   floodlight, and the event is logged.
-- The pump can be started and stopped from a phone from anywhere, auto-stops
-  on a timer, refuses to run on a lost phase, and reports whether it is
-  actually running.
-- Grid loss and restoration at the farm are reported to phones while the
-  server is on battery.
+- The 2 hp house pump can be started and stopped from a phone from
+  anywhere, auto-stops on a timer and on dry running, and reports whether it
+  is actually running. The 7.5 hp irrigation pump can be stopped from a
+  phone (kill switch); starting it belongs to the irrigation controller.
+- Grid loss and restoration at the farm are reported to phones.
 - Everything degrades safely: wall switches keep working without Home
-  Assistant, and the pump's manual starter still works.
+  Assistant, and both pumps' manual starters still work.
 
 Not in scope: comfort automations, voice assistants, Frigate NVR (deferred, see
 §9), anything requiring cloud subscriptions.
@@ -38,23 +43,35 @@ Not in scope: comfort automations, voice assistants, Frigate NVR (deferred, see
 | MINI-ZB2GS (Mini One, 2-gang, 16 A) | 6 | Router |
 | MINI-ZB1GS (Mini One, 1-gang, 16 A) | 3 | Router |
 | ZBMINIR2 | 4 | Router |
-| BASIC-ZB1GSP (DIN rail, energy metering) | 1 | Router |
+| BASIC-ZB1GSP (DIN rail, 32 A, energy metering) | 2 | Router |
 | SNZB-03PR2 SenseGuard presence | 4 | End device, battery |
 | SNZB-04PR1 door/window with tamper | 4 | End device, battery |
-| 120 dB wired siren (GSM-alarm type) | 1 | Not Zigbee, assumed 12 V DC |
+| SNZB-04P door/window | 4 | End device, battery |
+| SNZB-02WD temperature/humidity, IP65 | 2 | End device, battery |
+| SNZB-01P wireless button | 2 | End device, battery |
+| Aqara SJCGQ11LM flood sensor | 1 | End device, battery |
+| 4CH Pro R3 (Wi-Fi, 4 relays, no wall-switch inputs) | 4 | Not Zigbee; ESPHome over Wi-Fi |
+| THR320D (Wi-Fi, sensor port) + MS01 soil probe + RL560 5 m extension | 3 + 4 + 4 | Not Zigbee; see the irrigation spec |
+| POWR320D (Wi-Fi, energy metering) | 1 | Not Zigbee; spare (or a geyser) |
+| SWV-ZF2E Hydro Duo tap timer | 1 | End device, battery; kitchen garden |
+| Small wired siren (GSM-alarm type, 5.3 × 4.8 cm), 220 V | 1 | Not Zigbee; indoor or caretaker-quarters sounder, in parallel with the main siren |
 | HP ProDesk 600 G3 (i5-6500T, 8 GB, HAOS) | 1 | Server |
+| Whole-house inverter (G+1, control centre, pump-room control panel) | 1 | Backup power |
+
+Irrigation-only items (controller, sensors, LoRaWAN kit, M5Stack) are in
+the irrigation spec §5 and §8.
 
 ### 2.2 To buy
 
 | Item | Purpose | Note |
 |---|---|---|
-| UPS with USB, ~600–1100 VA (APC BX600C-IN / BX1100C-IN class) | Keep server, router, modem, coordinator alive; source of grid-down signal via NUT | Required for Phase 1 |
-| 12 V DC PSU, ≥ 2 A | Powers the siren, switched by a ZBMINIR2 | Confirm siren voltage on its label first |
-| Zigbee 3-phase CT-clamp energy meter, Zigbee2MQTT-supported (Tuya PC321-Z-TY class) | Per-phase V/A/W on the pump feed | Required for Phase 3 |
-| Auto/Manual selector switch, panel-mount | Pump starter integration | Electrician supplies |
+| UPS with USB, ~600–1100 VA (APC BX600C-IN / BX1100C-IN class), plugged in behind the inverter | Rides through the inverter's changeover; clean host shutdown via NUT if the inverter battery runs out | Required for Phase 1. Grid-down now comes from the irrigation controller (§5.4) |
+| MANUAL–OFF–AUTO selector, E-STOP, interposing relay for the 2 hp starter | 2 hp pump integration (§6) | Electrician supplies |
+| Zigbee 3-phase CT-clamp energy meter, Zigbee2MQTT-supported (Tuya PC321-Z-TY class) | Per-phase energy on the 7.5 hp feed | Optional now: protection moved to the phase-failure relay and the irrigation controller |
 | 4 weather hoods | SNZB-03PR2 are indoor units; mount under eaves in hoods | Phase 1 |
 | 4 PoE cameras with on-camera person detection + PoE switch/NVR | Phase 4 | Brand decided at purchase; must expose a person-detected event to HA (Hikvision AcuSense via hikvision_next, or TP-Link VIGI) |
-| 3 × MINI-ZB2GS | Five individually switched storage fans (§2.3) | Leaves one spare output |
+| Standalone solar LED floodlights with motion sensors | Far corners of the 10 acres | Not HA-controlled; conduits laid for cabling later |
+| Main outdoor siren: 220 V electronic hooter or motor siren, audible over several hundred metres | Roof, under cover | Phase 2; switched by the `siren` ZBMINIR2 on the inverter circuit |
 
 ### 2.3 Device budget
 
@@ -64,27 +81,29 @@ bought. Fans switch through the relay in series with the existing wall
 regulator, so HA gives on/off and the regulator keeps speed control.
 
 Fans: five in the ground-floor storage, two on the first floor (living,
-bedroom). Storage fans are switched individually (default). If group control
-of the storage fans is acceptable, all five can share one 16 A output
-(≈ 400 W total) and only 1 × ZB2GS needs buying instead of 3.
+bedroom). The storage fans are switched individually by 2 × 4CH Pro R3
+flashed with ESPHome, with the two SNZB-01P buttons by the storage door as
+wall controls (through HA) and the 4CH Pro's own buttons as the fallback.
 
 | Resource | Owned | Needed | Spare / (short) |
 |---|---|---|---|
-| Relay outputs (6×ZB2GS=12, 3×ZB1GS=3, 4×ZBMINIR2=4, 1×DIN=1) | 20 | 25 (8 exterior, 5 interior lights, 7 fans, storage lights, stairwell, roof, siren, pump) | (5) → buy 3×ZB2GS, then +1 spare |
+| Zigbee relay outputs (6×ZB2GS=12, 3×ZB1GS=3, 4×ZBMINIR2=4, 2×DIN=2) | 21 | 21 (8 exterior, 5 interior lights, 2 fans, storage lights, stairwell, roof, siren, 7.5 hp kill, 2 hp pump) | 0 |
+| Wi-Fi relay outputs (4 × 4CH Pro R3 = 16) | 16 | 5 storage fans | 11 (2 boards spare or returned; 3 spare outputs) |
 | Presence sensors SNZB-03PR2 | 4 | 4 (one per side) | 0 |
-| Door sensors SNZB-04PR1 | 4 | 4 | 0 |
-| Energy-metered output BASIC-ZB1GSP | 1 | 1 (pump) | 0 |
+| Door sensors SNZB-04PR1 + SNZB-04P | 8 | 6 (4 house doors, pump room, balcony) | 2 |
 | Coordinator | 1 | 1 | 0 |
 
-Candidates for future extras, in priority order: door sensor on the pump room,
-door sensor on the balcony door, presence sensor in the storage.
+Candidate for future extras: a presence sensor in the storage.
 
 ## 3. Software architecture
 
 ```
-Phones (Companion app) ──Tailscale──▶ Home Assistant OS (HP ProDesk, on UPS)
+Phones (Companion app) ──Tailscale──▶ Home Assistant OS (HP ProDesk, on UPS behind the inverter)
                                         ├─ Mosquitto (MQTT broker)
-                                        ├─ Zigbee2MQTT ──tcp://dongle:6638──▶ PoE Dongle Max ──Zigbee──▶ 22 devices
+                                        ├─ Zigbee2MQTT ──tcp://dongle:6638──▶ PoE Dongle Max ──Zigbee──▶ Zigbee devices (§4)
+                                        ├─ ESPHome ──LAN──▶ irrigation controller (pump room), 2 × 4CH Pro R3, M5Stack Tough
+                                        ├─ SonoffLAN (HACS) ──Wi-Fi──▶ THR320D + MS01
+                                        ├─ LoRaWAN (SenseCAP M2, IN865) ──▶ S2108
                                         ├─ NUT ──USB──▶ UPS
                                         ├─ Tailscale
                                         ├─ HACS → Mushroom cards
@@ -104,6 +123,18 @@ Phones (Companion app) ──Tailscale──▶ Home Assistant OS (HP ProDesk, o
   MagicDNS name so notification links and snapshots open from anywhere.
 - **Notifications:** Companion app push; a `notify.security_phones` group fans
   out to every phone. Alarm triggers use critical/high priority.
+- **Caretaker access (2026-12-12):** a separate non-admin HA user with its
+  own dashboard and alarm code. Tailscale shares only the HA machine with the
+  caretaker's account. The caretaker's phone joins `notify.security_phones`.
+
+  | Area | Caretaker |
+  |---|---|
+  | Alarm | Arm and disarm with their own code |
+  | Lights and fans | Yes |
+  | 2 hp pump | Start and stop |
+  | Irrigation | See status, run a zone by hand, stop everything |
+  | Schedules, fertigation doses, safety settings | No; owner only |
+
 - **Config style:** HA packages, one file per phase (§7). Dashboard in YAML
   mode. Everything version-controlled in this repo and pulled onto the box from
   GitHub via `scripts/apply.sh`.
@@ -122,26 +153,34 @@ before pairing. Two-gang switches expose `switch.<name>_l1` and `_l2`.
 | `living` | ZB2GS | Living room | light | fan |
 | `bedroom` | ZB2GS | Bedroom | light | fan |
 | `kitchen` | ZB1GS | Kitchen | light | |
-| `storage_fans_a` | ZB2GS (to buy) | Storage | fan 1 | fan 2 |
-| `storage_fans_b` | ZB2GS (to buy) | Storage | fan 3 | fan 4 |
-| `storage_fans_c` | ZB2GS (to buy) | Storage | fan 5 | spare |
+| `storage_fans_a` | 4CH Pro R3 (ESPHome) | Storage | l1–l4: fans 1–4 | |
+| `storage_fans_b` | 4CH Pro R3 (ESPHome) | Storage | l1: fan 5; l2–l4 spare | |
 | `toilet_first` | ZB1GS | First-floor toilet | light | |
 | `bathroom_ground` | ZB1GS | Ground bathroom | light | |
 | `storage` | ZBMINIR2 | Storage | lights | |
 | `stairwell` | ZBMINIR2 | External stairwell | light | |
 | `roof` | ZBMINIR2 | Roof | light | |
-| `siren` | ZBMINIR2 | Near siren | 12 V PSU → siren | |
-| `pump` | BASIC-ZB1GSP | Pump panel | starter coil circuit | |
-| `pump_meter` | 3-phase meter | Pump panel | per-phase V/A/W, kWh | |
+| `siren` | ZBMINIR2 | Indoors, near the roof siren | 220 V roof siren + small indoor siren in parallel, inverter circuit | |
+| `pump` | BASIC-ZB1GSP | Pump room, 7.5 hp starter | kill switch in series in the AUTO path | |
+| `pump_2hp` | BASIC-ZB1GSP | Pump room, 2 hp starter | AUTO path of the coil circuit | |
+| `pump_meter` | 3-phase meter (optional) | Pump room | per-phase V/A/W, kWh | |
 | `presence_north` … `presence_west` | SNZB-03PR2 ×4 | Under eaves, each side | occupancy, illuminance | |
 | `door_storage` | SNZB-04PR1 | Storage door (ground) | contact, tamper | |
 | `door_main` | SNZB-04PR1 | Main first-floor door | contact, tamper | |
 | `door_stairs` | SNZB-04PR1 | Stairwell ground door | contact, tamper | |
 | `door_roof` | SNZB-04PR1 | Roof door | contact, tamper | |
+| `door_pump_room` | SNZB-04P | Pump-room mesh door | contact | |
+| `door_balcony` | SNZB-04P | Balcony door | contact | |
+| `flood_pump_room` | Aqara SJCGQ11LM | Pump-room extension floor | water leak | |
+| `climate_pump_room` | SNZB-02WD | Pump-room electrical room | temperature, humidity | |
+| `storage_buttons_a`, `storage_buttons_b` | SNZB-01P ×2 | By the storage door | single / double / long press | |
+| `garden_tap` | SWV-ZF2E | Kitchen garden tap | two watering zones | |
 
 Fans: five in the ground-floor storage (individually switched), two on the
 first floor (living, bedroom). A `fan.storage_all` group lets the dashboard
-and automations treat the five storage fans as one.
+and automations treat the five storage fans as one. The storage fans'
+ESPHome firmware names its switches `l1`–`l4`, so their entities are
+`switch.storage_fans_a_l1` … `switch.storage_fans_b_l4`.
 
 HA areas: Exterior North/East/South/West, Living Room, Bedroom, Kitchen,
 Toilet, Ground Bathroom, Storage, Stairwell, Roof, Pump Room, Utility.
@@ -189,9 +228,13 @@ Helpers: `input_boolean.bypass_door_<name>` ×4, `input_boolean.siren_on_person`
 
 - Battery < 20 % on any device: one daily digest notification at 09:00.
 - Any Zigbee device unavailable > 30 min: notify.
-- UPS on battery ≥ 60 s: "Grid down at farm". UPS back online: "Grid
-  restored after N min".
-- UPS charge < 20 % while on battery: notify, then host shutdown at 10 %.
+- Grid down: the irrigation controller (on the inverter) reports 3-phase
+  lost on its phase-relay input for ≥ 60 s: "Grid down at farm". Back:
+  "Grid restored after N min". The UPS sits behind the inverter and no
+  longer sees grid cuts.
+- UPS on battery (the inverter itself has failed or run flat) ≥ 60 s:
+  notify. UPS charge < 20 % while on battery: notify, then host shutdown
+  at 10 %.
 
 ### 5.5 Logging
 
@@ -202,40 +245,38 @@ to that name.
 
 ## 6. Pump control and protection
 
-### 6.1 Wiring (electrician)
+### 6.1 The 7.5 hp irrigation pump
 
-- BASIC-ZB1GSP output contact is placed in the DOL starter's **coil circuit**,
-  selected by a 3-position **MANUAL–OFF–AUTO** selector, with a latching
-  E-STOP and the overload relay in series with both paths.
-  - Manual: original START/STOP/hold-in circuit, Zigbee contact out of
-    circuit.
-  - Off: local stop for Auto mode (a momentary STOP cannot hold a maintained
-    contact off).
-  - Auto: Zigbee contact (maintained) feeds the coil.
-- Control circuit must be 230 V L-N; a 415 V coil needs an interposing
-  relay.
-- Because Auto bypasses the starter's no-volt release, the pump relay uses
-  `power_on_behavior: off` so a grid return never restarts the motor.
-- The overload relay and E-STOP remain in series in both modes. Zigbee can
-  only request a run; it can never defeat thermal protection.
-- Motor feed passes through the 3-phase meter's CT clamps; meter voltage taps
-  on all three phases.
-- `docs/wiring/pump-starter.md` carries the diagram and checklist.
+Started and protected by the pump-room irrigation controller; see
+`2026-12-12-drip-irrigation-design.md` §5–6. The BASIC-ZB1GSP `pump` stays
+in the starter's AUTO path **in series** with the controller's interposing
+relay, as a remote kill switch: off always stops the motor, on only permits
+a run the controller also commands. `power_on_behavior: previous`, so a
+deliberate kill survives a power cut and a permit doesn't block guarded
+auto-resume. A phase-failure relay is in series with the coil in every
+mode. Wiring: `docs/wiring/pump-starter.md`.
 
-### 6.2 Behaviour
+### 6.2 The 2 hp house pump
+
+- BASIC-ZB1GSP `pump_2hp` in the 2 hp starter's coil circuit through its own
+  MANUAL–OFF–AUTO selector, with E-STOP and overload in series in both
+  paths (same pattern as `docs/wiring/pump-starter.md`). A 415 V coil needs
+  an interposing relay; never 415 V through the BASIC.
+- `power_on_behavior: off`: a grid or generator return never restarts the
+  motor.
+- The 2 hp never feeds the drip, and HA never runs both pumps at once.
 
 | Rule | Detail |
 |---|---|
-| Start | Phone tap sets `switch.pump` on and starts `timer.pump_run` (default `input_number.pump_run_minutes`, 60) |
-| Timer end | pump off, notify "Pump stopped after N min" |
-| Start verification | If `sensor.pump_meter_power` < 1000 W 15 s after start: pump off, notify "Pump did not start" |
-| Running state | `binary_sensor.pump_running` = power > 1000 W (7.5 hp ≈ 5.5 kW running) |
-| Phase loss | Any phase < 180 V while another ≥ 180 V, for 3 s: pump off, notify, latch `input_boolean.pump_fault` until cleared from dashboard |
-| Grid at pump panel | Meter unavailable AND UPS on battery → grid down (already notified by §5.4); meter back → log |
+| Start | Phone tap sets `switch.pump_2hp` on and starts `timer.pump_2hp_run` (default `input_number.pump_2hp_run_minutes`, 30) |
+| Timer end | pump off, notify "2 hp pump stopped after N min" |
+| Start verification | If `sensor.pump_2hp_power` < 50 % of its normal running power 15 s after start: off, notify "2 hp pump did not start" |
+| Running state | `binary_sensor.pump_2hp_running` = power above the start threshold |
+| Dry run | Power falls below the dry-run threshold for 10 s while running: off, notify, latch `input_boolean.pump_2hp_fault` |
 | Energy | Z2M energy sensor → utility_meter daily and monthly |
+| Later | Overhead-tank float or level sensor → automatic filling, including on generator |
 
-Dry-run detection (undercurrent) is intentionally deferred until a week of
-real current readings exists to set a threshold.
+Thresholds are set after a week of real power readings.
 
 ## 7. Repository and configuration layout
 
@@ -245,6 +286,7 @@ homeassistant/
   install-log.md
   docs/
     superpowers/specs/2026-10-12-farm-security-ha-design.md
+    superpowers/specs/2026-12-12-drip-irrigation-design.md
     wiring/pump-starter.md
     wiring/siren.md
     shopping-list.md
@@ -256,7 +298,8 @@ homeassistant/
       perimeter_lights.yaml
       notifications.yaml
       power.yaml
-      pump.yaml
+      pump.yaml                  2 hp pump and the 7.5 hp kill switch
+      irrigation.yaml            irrigation phase, see the irrigation spec §7
       zigbee_health.yaml
       cameras.yaml               Phase 4 hooks
     dashboards/security.yaml
@@ -280,8 +323,9 @@ five views as bottom tabs:
 2. **Home**: lights by Ground, First, Stairs & Roof; a Storage fans section
    with the five fans as tap-to-toggle tiles plus "all storage fans on/off";
    living and bedroom fans sit with their room lights.
-3. **Pump**: start/stop, run-timer slider, running/fault state, per-phase V
-   and A, live W, today/month kWh, run history, grid status, fault reset.
+3. **Pumps**: 2 hp start/stop, run-timer slider, running/fault state, live
+   W, today/month kWh, run history, fault reset; 7.5 hp kill switch and grid
+   status. Irrigation gets its own view (irrigation spec §7).
 4. **System**: UPS charge/load/runtime; Zigbee devices sorted offline first
    then battery ascending with LQI; backups and update status; alarm settings
    (entry delay, siren duration, bypass toggles, siren-on-person,
@@ -293,8 +337,8 @@ five views as bottom tabs:
 | Phase | Delivers | Depends on |
 |---|---|---|
 | 1 Core | Mosquitto, Z2M over TCP, all 22 devices paired and named, areas, Tailscale, notify group, NUT + UPS, HACS + Mushroom, README | UPS purchased |
-| 2 Security | alarm, perimeter_lights, notifications, zigbee_health, power packages; siren wiring; dashboard views Security/Home/System | Phase 1, 12 V PSU |
-| 3 Pump | pump package, electrician wiring, 3-phase meter paired, Pump view | Phase 1, meter, electrician |
+| 2 Security | alarm, perimeter_lights, notifications, zigbee_health, power packages; siren wiring; dashboard views Security/Home/System | Phase 1, inverter circuit to the siren, main roof siren |
+| 3 Pumps and irrigation | pump package (2 hp, 7.5 hp kill switch); irrigation controller, sensors and `irrigation` package per the irrigation spec; Pumps and Irrigation views | Phase 1, electrician, Jain install, pump test |
 | 4 Cameras | camera integration, person sensors wired into §5.2, Cameras view, snapshot in notifications | Phases 1–2, cameras + PoE switch |
 
 Frigate on the HP ProDesk is deliberately deferred: the HD 530 iGPU handles
@@ -319,9 +363,12 @@ one or two detect streams, not four, and on-camera detection removes the need.
   - Armed Away, open `door_main`: 30 s pending with push, then as above.
   - Disarm with code: siren off ≤ 2 s.
   - Walk past `presence_east` after dark: east floodlight on, off 3 min later.
-  - Pull UPS mains: "Grid down" push within 90 s; restore: "Grid restored".
-  - Pump start from phone with meter reading > 1 kW; remove one phase fuse
-    with electrician present: pump off ≤ 5 s, fault latched, push.
+  - Cut the grid at the main switch: "Grid down" push within 90 s;
+    restore: "Grid restored".
+  - Start the 2 hp from the phone: power reading rises above the start
+    threshold; close its suction valve with the electrician present: off
+    within 15 s, fault latched, push.
+  - 7.5 hp: the irrigation spec §14 acceptance list.
 
 ## 11. Risks and open items
 
@@ -331,9 +378,13 @@ one or two detect streams, not four, and on-camera detection removes the need.
 - SNZB-03PR2 is an indoor sensor; outdoor life under hoods is untested. If
   false triggers or weather failures occur, replace with outdoor mmWave units
   in Phase 4 alongside cameras.
-- Siren voltage is assumed 12 V DC; confirm from the label before buying the
-  PSU.
+- Both sirens must be 220 V AC to share the ZBMINIR2 output; confirm the
+  small siren's label. A motor siren is loud enough to wake the village, so
+  tune entry delay and bypasses before connecting it.
 - Tailscale requires working internet at the farm; the modem must be on the
-  UPS. Push notifications also require the server to reach the internet.
+  UPS. Push notifications also require the server to reach the internet. A
+  4G backup line and an outside check that alerts when the farm goes silent
+  (healthchecks.io class) were considered on 2026-12-12 and deferred; until
+  then a broadband outage silences every alert.
 - Pump wiring must be done by a licensed electrician; this design describes
   intent, not a certified drawing.

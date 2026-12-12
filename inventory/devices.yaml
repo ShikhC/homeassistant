@@ -1,21 +1,34 @@
-# Source of truth for Zigbee devices. Edit this, then run
+# Source of truth for HA-managed devices: Zigbee, plus the Wi-Fi/ESPHome
+# devices marked in their location. Edit this, then run
 #   .venv/bin/python scripts/inventory.py --write
 # status: owned | to_buy | paired   (paired implies owned)
 stock:
   MINI-ZB2GS: 6
   MINI-ZB1GS: 3
   ZBMINIR2: 4
-  BASIC-ZB1GSP: 1
+  BASIC-ZB1GSP: 2
   SNZB-03PR2: 4
   SNZB-04PR1: 4
+  SNZB-04P: 4
+  SNZB-02WD: 2
+  SNZB-01P: 2
+  SJCGQ11LM: 1
+  SWV-ZF2E: 1
   PoE-Dongle-Max: 1
   3PH-METER: 0
+  4CH-PRO-R3: 4
+  THR320D: 3
+  POWR320D: 1
+  WS-ESP32-S3-8DI-8RO: 0
+  WS-MODBUS-AI8: 0
 
 gangs:
   MINI-ZB2GS: 2
   MINI-ZB1GS: 1
   ZBMINIR2: 1
   BASIC-ZB1GSP: 1
+  4CH-PRO-R3: 4
+  WS-ESP32-S3-8DI-8RO: 8
 
 devices:
   - {name: coordinator, model: PoE-Dongle-Max, status: owned, location: First floor ceiling, role: coordinator}
@@ -32,11 +45,13 @@ devices:
   - {name: storage, model: ZBMINIR2, status: owned, location: Storage, outputs: {l1: lights}}
   - {name: stairwell, model: ZBMINIR2, status: owned, location: External stairwell, outputs: {l1: light}}
   - {name: roof, model: ZBMINIR2, status: owned, location: Roof, outputs: {l1: light}}
-  - {name: siren, model: ZBMINIR2, status: owned, location: Utility, outputs: {l1: 12 V PSU to siren}}
-  - {name: pump, model: BASIC-ZB1GSP, status: owned, location: Pump panel, outputs: {l1: starter coil circuit}}
-  - {name: storage_fans_a, model: MINI-ZB2GS, status: to_buy, location: Storage, outputs: {l1: fan 1, l2: fan 2}}
-  - {name: storage_fans_b, model: MINI-ZB2GS, status: to_buy, location: Storage, outputs: {l1: fan 3, l2: fan 4}}
-  - {name: storage_fans_c, model: MINI-ZB2GS, status: to_buy, location: Storage, outputs: {l1: fan 5, l2: spare}}
+  - {name: siren, model: ZBMINIR2, status: owned, location: Utility, outputs: {l1: roof siren + indoor siren on inverter circuit}}
+  - {name: pump, model: BASIC-ZB1GSP, status: owned, location: Pump room, outputs: {l1: 7.5 hp kill switch in AUTO path}}
+  - {name: pump_2hp, model: BASIC-ZB1GSP, status: owned, location: Pump room, outputs: {l1: 2 hp starter coil circuit}}
+  - {name: storage_fans_a, model: 4CH-PRO-R3, status: owned, location: Storage (Wi-Fi ESPHome), outputs: {l1: fan 1, l2: fan 2, l3: fan 3, l4: fan 4}}
+  - {name: storage_fans_b, model: 4CH-PRO-R3, status: owned, location: Storage (Wi-Fi ESPHome), outputs: {l1: fan 5, l2: spare, l3: spare, l4: spare}}
+  - {name: irrigation, model: WS-ESP32-S3-8DI-8RO, status: to_buy, location: Pump room panel (Ethernet ESPHome), outputs: {l1: 7.5 hp start via interposing relay, l2: zone 1, l3: zone 2, l4: zone 3, l5: zone 4, l6: zone 5, l7: zone 6, l8: fertigation}}
+  - {name: irrigation_ai, model: WS-MODBUS-AI8, status: to_buy, location: Pump room panel (RS485 to irrigation)}
 
   - {name: presence_north, model: SNZB-03PR2, status: owned, location: Exterior North}
   - {name: presence_east, model: SNZB-03PR2, status: owned, location: Exterior East}
@@ -46,10 +61,16 @@ devices:
   - {name: door_main, model: SNZB-04PR1, status: owned, location: Main first-floor door}
   - {name: door_stairs, model: SNZB-04PR1, status: owned, location: Stairwell ground door}
   - {name: door_roof, model: SNZB-04PR1, status: owned, location: Roof door}
+  - {name: door_pump_room, model: SNZB-04P, status: owned, location: Pump-room mesh door}
+  - {name: door_balcony, model: SNZB-04P, status: owned, location: Balcony door}
+  - {name: flood_pump_room, model: SJCGQ11LM, status: owned, location: Pump-room extension floor}
+  - {name: climate_pump_room, model: SNZB-02WD, status: owned, location: Pump-room electrical room}
+  - {name: storage_buttons_a, model: SNZB-01P, status: owned, location: By the storage door}
+  - {name: storage_buttons_b, model: SNZB-01P, status: owned, location: By the storage door}
+  - {name: garden_tap, model: SWV-ZF2E, status: owned, location: Kitchen garden tap}
+  - {name: soil_indicator, model: THR320D, status: owned, location: Pump-room electrical room (Wi-Fi; MS01 in the indicator zone)}
 
-  - {name: pump_meter, model: 3PH-METER, status: to_buy, location: Pump panel}
+  - {name: pump_meter, model: 3PH-METER, status: to_buy, location: Pump room (optional, energy only)}
 
 wishlist:
-  - {model: SNZB-04PR1, location: Pump room door}
-  - {model: SNZB-04PR1, location: Balcony door}
   - {model: SNZB-03PR2, location: Storage interior}

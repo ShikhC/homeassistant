@@ -76,7 +76,10 @@ before battery sensors (switches become routers that extend range).
 2. Put the device in pairing mode:
    - MINI-ZB1GS / MINI-ZB2GS / ZBMINIR2 / BASIC-ZB1GSP: power on, hold the
      button 5 s until the LED blinks.
-   - SNZB-03PR2 / SNZB-04PR1: pull the battery tab, hold the button 5 s.
+   - SNZB-03PR2 / SNZB-04PR1 / SNZB-04P / SNZB-02WD / SNZB-01P: pull the
+     battery tab, hold the button 5 s.
+   - Aqara SJCGQ11LM: press its top until the LED blinks.
+   - SWV-ZF2E: follow its manual's pairing step.
 3. If the device page says **Unsupported** (possible for SNZB-04PR1, see
    spec §11): note the `model` and `zigbeeModel` shown, stop pairing that
    model, and report them so an external converter can be added. Do not
@@ -91,8 +94,12 @@ before battery sensors (switches become routers that extend range).
    `detach_relay_mode` = ON so the wall switch input no longer drives the
    relay.
 7. Power-on behaviour (device page → Settings (specific)):
-   - `pump`: `power_on_behavior` = **off**. When the grid returns the relay
-     must stay open; otherwise a 7.5 hp motor restarts unattended.
+   - `pump`: `power_on_behavior` = **previous**. It is only the 7.5 hp
+     kill switch; the irrigation controller decides starts, and a
+     deliberate kill must survive a power cut.
+   - `pump_2hp`: `power_on_behavior` = **off**. When the grid or generator
+     returns the relay must stay open; otherwise the 2 hp restarts
+     unattended.
    - `siren`: `power_on_behavior` = **off**.
    - every other switch: `power_on_behavior` = `previous` (both gangs on
      two-gang models: `power_on_behavior_l1` and `_l2`).

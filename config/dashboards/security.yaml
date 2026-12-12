@@ -67,17 +67,17 @@ views:
             icon: mdi:ceiling-fan
             tap_action: {action: toggle}
           - type: custom:mushroom-entity-card
-            entity: switch.storage_fans_b_l1
+            entity: switch.storage_fans_a_l3
             name: Fan 3
             icon: mdi:ceiling-fan
             tap_action: {action: toggle}
           - type: custom:mushroom-entity-card
-            entity: switch.storage_fans_b_l2
+            entity: switch.storage_fans_a_l4
             name: Fan 4
             icon: mdi:ceiling-fan
             tap_action: {action: toggle}
           - type: custom:mushroom-entity-card
-            entity: switch.storage_fans_c_l1
+            entity: switch.storage_fans_b_l1
             name: Fan 5
             icon: mdi:ceiling-fan
             tap_action: {action: toggle}

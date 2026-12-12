@@ -1,68 +1,124 @@
 # Pump starter integration — for the electrician
 
-Motor: 7.5 hp, 3-phase submersible, existing manual DOL starter (contactor
-K1, overload relay OL, START and STOP push buttons, hold-in contact K1-aux).
+Two submersibles in the pump room, each with its own DOL starter
+(contactor K1, overload relay OL, START and STOP push buttons, hold-in
+contact K1-aux).
 
-Devices: SONOFF BASIC-ZB1GSP DIN-rail switch (friendly name `pump`), a
-3-position selector MANUAL–OFF–AUTO (S-AM), a latching mushroom-head
-emergency stop (E-STOP), a Zigbee 3-phase CT energy meter.
+- **7.5 hp (3-phase), drip irrigation.** Started by the pump-room
+  irrigation controller (Waveshare ESP32-S3-ETH-8DI-8RO, ESPHome name
+  `irrigation`) through an interposing relay. The SONOFF BASIC-ZB1GSP `pump`
+  sits in series as a remote kill switch. Design:
+  `docs/superpowers/specs/2026-12-12-drip-irrigation-design.md` §5–6.
+- **2 hp, house and tank.** Started by the BASIC-ZB1GSP `pump_2hp`.
+
+Extra parts per starter: a 3-position selector MANUAL–OFF–AUTO (S-AM) with a
+spare auxiliary contact block, a latching mushroom-head emergency stop
+(E-STOP), and a spare auxiliary contact on K1 and on OL. The 7.5 hp also
+gets a phase-failure relay (PFR: phase loss, phase sequence, under-voltage)
+with two contacts, and an interposing relay KR with a **24 V DC coil**.
 
 ## Control voltage — read first
 
-The BASIC-ZB1GSP is a 250 V AC device. The control circuit it switches
-**must be 230 V line-to-neutral**. If the existing starter coil is 415 V
-line-to-line, add an interposing 230 V relay: the Sonoff drives the
-interposing relay's coil, and the interposing relay's contact replaces the
-Sonoff contact in the diagram below. Never connect 415 V across the Sonoff.
+The BASIC-ZB1GSP is a 250 V AC device. The circuit it switches **must be
+230 V line-to-neutral**. If a starter coil is 415 V line-to-line, add an
+interposing 230 V relay: the Sonoff drives that relay's coil, and its
+contact replaces the Sonoff contact below. Never connect 415 V across the
+Sonoff. The irrigation controller only ever switches KR's 24 V DC coil; no
+230 V or 415 V reaches its terminals.
 
-## Control circuit intent
+## 7.5 hp control circuit
 
 ```
- Control L ─► E-STOP (NC, latching) ─► OL (NC) ─► STOP (NC) ─┬─► S-AM:MANUAL ─► START (NO) ─┬─► K1 coil ─► N
-                                                             │                 └─ K1-aux ────┘
-                                                             ├─► S-AM:OFF    (open)
-                                                             └─► S-AM:AUTO   ─► BASIC-ZB1GSP contact (NO) ─► K1 coil ─► N
+ Control L ─► PFR (NO, closed when 3-phase OK) ─► E-STOP (NC) ─► OL (NC) ─► STOP (NC) ─┬─► S-AM:MANUAL ─► START (NO) ─┬─► K1 coil ─► N
+                                                                                        │                 └─ K1-aux ────┘
+                                                                                        ├─► S-AM:OFF    (open)
+                                                                                        └─► S-AM:AUTO   ─► `pump` BASIC contact (NO) ─► KR contact (NO) ─► K1 coil ─► N
+
+ 24 V DC panel supply + ─► irrigation R1 ─► KR coil ─► 24 V DC 0 V
 ```
 
-- **MANUAL**: the original START/STOP/hold-in circuit operates unchanged.
-  Zigbee state has no effect.
-- **OFF**: the coil cannot be energised from either path. This is the local
-  stop for AUTO mode.
-- **AUTO**: the Zigbee contact is a maintained contact feeding the coil.
-  Remote start = Zigbee on; remote stop = Zigbee off. Because the contact is
-  maintained, the momentary STOP button only stops the motor while it is
-  held; local stop in AUTO is **turn S-AM to OFF** or hit the E-STOP.
-- The E-STOP and the overload relay are in series with both paths: either
-  one de-energises the coil regardless of mode or Zigbee state, and the
-  E-STOP stays latched until twisted to release.
-- **No no-volt release in AUTO.** A DOL starter normally will not restart
-  after a power cut because the hold-in contact drops. The AUTO path
-  bypasses that. The Zigbee relay is therefore configured
-  `power_on_behavior: off` (addons/zigbee2mqtt.md) so it comes back open
-  after a grid cut, and Home Assistant only re-closes it on a deliberate
-  command.
-- The BASIC-ZB1GSP switches only the coil circuit (< 1 A). It must never be
-  in the motor power path.
-- BASIC-ZB1GSP power: L and N from the 230 V control supply; it needs
-  permanent power to stay on the Zigbee network.
+- **MANUAL:** the original START/STOP/hold-in circuit, unchanged. Neither
+  the controller nor Zigbee has any effect. The PFR still protects it.
+- **OFF:** the coil cannot be energised from either path. This is the local
+  stop for AUTO.
+- **AUTO:** the motor runs only while **both** the `pump` BASIC contact
+  (permit) and KR (the controller's start) are closed. `pump` off from a
+  phone always stops the motor; `pump` on only permits.
+- **PFR, E-STOP and OL** are in series with both paths. Any of them drops
+  the coil regardless of mode, controller or Zigbee state. The E-STOP stays
+  latched until twisted to release.
+- **No no-volt release in AUTO.** The AUTO path bypasses the hold-in
+  contact. Restart after a cut is decided by the controller's guarded
+  auto-resume (3-phase stable for 3 min first), not by the circuit. The
+  `pump` BASIC uses `power_on_behavior: previous`.
+- The BASIC-ZB1GSP and KR switch only the coil circuit (< 1 A). Never put
+  either in the motor power path.
+- BASIC-ZB1GSP power: L and N from the 230 V control supply.
 
-## Energy meter
+### Feedback to the irrigation controller (24 V DC side)
 
-- Three CT clamps on L1, L2, L3 of the motor feed after the contactor.
-- Voltage sense taps on L1, L2, L3 and N (or per the meter's manual).
-- Meter power from the control supply.
+Use **separate** auxiliary contacts for these. Never share one contact
+between a 230 V circuit and a 24 V input.
+
+| Controller input | Contact |
+|---|---|
+| DI2 3-phase OK | PFR second contact (closed when OK) |
+| DI3 AUTO selected | S-AM auxiliary block, AUTO position |
+| DI4 pump running | K1 auxiliary NO |
+| DI5 tripped | OL auxiliary (closes on trip) in parallel with an E-STOP auxiliary NO |
+
+Wire each input as the Waveshare wiki shows for dry contacts, with
+0.75 mm² control wire and ferrules.
+
+### Energy meter (optional)
+
+If a Zigbee 3-phase CT meter is fitted for energy figures: three CT clamps
+on L1, L2, L3 of the motor feed after the contactor, voltage taps per its
+manual, power from the control supply. Protection no longer depends on it.
+
+## 2 hp control circuit
+
+```
+ Control L ─► E-STOP (NC) ─► OL (NC) ─► STOP (NC) ─┬─► S-AM:MANUAL ─► START (NO) ─┬─► K1 coil ─► N
+                                                   │                 └─ K1-aux ────┘
+                                                   ├─► S-AM:OFF    (open)
+                                                   └─► S-AM:AUTO   ─► `pump_2hp` BASIC contact (NO) ─► K1 coil ─► N
+```
+
+- Same meaning of MANUAL, OFF and AUTO as above.
+- `pump_2hp` uses `power_on_behavior: off`: after a grid or generator
+  return the relay comes back open, and only a deliberate HA command closes
+  it.
+- Its energy metering gives running and dry-run detection
+  (security spec §6.2). If the 2 hp is 3-phase, give it a PFR too; if it is
+  single-phase, an under/over-voltage relay in the same position.
+- The two pumps never run at once.
 
 ## Acceptance test (electrician present)
 
-1. S-AM = MANUAL: START runs the motor, STOP stops it and it stays stopped.
-   Zigbee switch on/off has no effect.
-2. S-AM = AUTO: `switch.pump` on from Home Assistant runs the motor; meter
-   shows ≈ 5.5 kW; `switch.pump` off stops it.
-3. S-AM = AUTO, motor running: turn S-AM to OFF → motor stops and stays
-   stopped. Return to AUTO with Zigbee still on → motor restarts (expected;
-   turn Zigbee off first if that is not wanted).
-4. S-AM = AUTO, motor running: press E-STOP → motor stops and stays stopped
-   until the E-STOP is released and Zigbee is cycled off/on.
-5. S-AM = AUTO, motor running: cut the control supply for 10 s and restore
-   → motor must NOT restart (Zigbee relay comes back off).
-6. Overload test per the starter manual: trip must stop the motor in AUTO.
+7.5 hp:
+
+1. S-AM = MANUAL, controller and Zigbee unpowered: START runs the motor,
+   STOP stops it and it stays stopped.
+2. S-AM = AUTO, `switch.pump` on: a zone run from the controller starts the
+   motor 3 s after its valve opens; DI4 shows running.
+3. S-AM = AUTO, motor running: `switch.pump` off → motor stops although R1
+   is still closed.
+4. S-AM = AUTO, motor running: turn S-AM to OFF → motor stops; DI3 drops
+   and the controller closes R1 and latches a fault.
+5. S-AM = AUTO, motor running: press E-STOP → motor stops and stays
+   stopped; DI5 shows tripped.
+6. Remove one phase fuse while running: PFR drops the coil at once in AUTO
+   and in MANUAL; DI2 drops.
+7. Cut the control supply for 10 s and restore: the motor must not restart
+   until the controller's 3-minute stable-power wait has passed.
+8. Overload test per the starter manual: a trip stops the motor in both
+   modes.
+
+2 hp:
+
+1. S-AM = MANUAL: START/STOP work unchanged; Zigbee has no effect.
+2. S-AM = AUTO: `switch.pump_2hp` on runs the motor; off stops it.
+3. S-AM = AUTO, running: cut the control supply 10 s and restore → the
+   motor must NOT restart.
+4. E-STOP and overload stop it in both modes.
