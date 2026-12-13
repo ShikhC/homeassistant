@@ -21,8 +21,12 @@ Commands run from `esphome/`:
 
 ```bash
 ~/.venvs/esphome/bin/esphome config irrigation.yaml     # validate only
-# If the first compile fails with "invalid peer certificate", run it with
-# UV_NATIVE_TLS=1 in front (the toolchain installer then uses the Mac's certificates).
+# If the first compile fails with "invalid peer certificate" (a network that
+# inspects HTTPS), export the Mac's trusted certificates and point the
+# toolchain installer at them:
+#   security find-certificate -a -p /Library/Keychains/System.keychain \
+#     /System/Library/Keychains/SystemRootCertificates.keychain > ~/ca-bundle.pem
+#   export SSL_CERT_FILE=~/ca-bundle.pem REQUESTS_CA_BUNDLE=~/ca-bundle.pem UV_NATIVE_TLS=1
 ~/.venvs/esphome/bin/esphome run irrigation-bench.yaml  # first flash over USB-C, later over the network
 ~/.venvs/esphome/bin/esphome logs irrigation-bench.yaml
 ```
