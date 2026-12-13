@@ -119,3 +119,200 @@ views:
             name: West porch
             icon: mdi:outdoor-lamp
             tap_action: {action: toggle}
+
+  # Irrigation: for the owner and the caretaker. Settings and fault clearing
+  # live in the admin-only "Farm settings" dashboard (dashboards/settings.yaml).
+  - title: Irrigation
+    path: irrigation
+    icon: mdi:sprinkler-variant
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Now
+          - type: custom:mushroom-template-card
+            entity: sensor.irrigation_state
+            primary: "{{ states('sensor.irrigation_state') | capitalize }}"
+            secondary: >-
+              {% set f = states('sensor.irrigation_fault') %}
+              {{ 'FAULT: ' ~ f if f not in ['none', 'unknown', 'unavailable', ''] else 'No fault' }}
+            icon: mdi:sprinkler-variant
+            icon_color: >-
+              {% set f = states('sensor.irrigation_fault') %}
+              {% set s = states('sensor.irrigation_state') %}
+              {% if f not in ['none', 'unknown', 'unavailable', ''] %}red
+              {% elif s in ['running', 'starting pump', 'opening valves'] %}green
+              {% elif s == 'waiting for grid' %}orange
+              {% else %}grey{% endif %}
+            multiline_secondary: true
+            grid_options: {columns: full}
+          - type: custom:mushroom-chips-card
+            chips:
+              - {type: entity, entity: binary_sensor.irrigation_3_phase_ok, icon: mdi:flash}
+              - {type: entity, entity: binary_sensor.irrigation_selector_in_auto, icon: mdi:toggle-switch}
+              - {type: entity, entity: binary_sensor.irrigation_pump_running, icon: mdi:water-pump}
+              - {type: entity, entity: binary_sensor.irrigation_filter_needs_cleaning, icon: mdi:filter}
+          - {type: tile, entity: sensor.irrigation_water_flow, name: Flow}
+          - {type: tile, entity: sensor.irrigation_pressure_after_filter, name: Pressure}
+          - {type: tile, entity: sensor.irrigation_water_today, name: Water today}
+          - {type: tile, entity: sensor.irrigation_daily_target, name: Today's target}
+          - type: custom:mushroom-template-card
+            primary: Stop all
+            secondary: Pump off, then valves closed
+            icon: mdi:stop-circle
+            icon_color: red
+            tap_action:
+              action: perform-action
+              perform_action: script.irrigation_stop_all
+              confirmation: {text: "Stop all irrigation now?"}
+            grid_options: {columns: full}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Zones
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.irrigation_zone_1_valve
+            primary: Zone 1
+            secondary: "{{ states('sensor.irrigation_zone_1_water_owed') | int(0) }} L owed"
+            icon: mdi:water
+            icon_color: "{{ 'blue' if is_state('binary_sensor.irrigation_zone_1_valve', 'on') else 'grey' }}"
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.irrigation_zone_2_valve
+            primary: Zone 2
+            secondary: "{{ states('sensor.irrigation_zone_2_water_owed') | int(0) }} L owed"
+            icon: mdi:water
+            icon_color: "{{ 'blue' if is_state('binary_sensor.irrigation_zone_2_valve', 'on') else 'grey' }}"
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.irrigation_zone_3_valve
+            primary: Zone 3
+            secondary: "{{ states('sensor.irrigation_zone_3_water_owed') | int(0) }} L owed"
+            icon: mdi:water
+            icon_color: "{{ 'blue' if is_state('binary_sensor.irrigation_zone_3_valve', 'on') else 'grey' }}"
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.irrigation_zone_4_valve
+            primary: Zone 4
+            secondary: "{{ states('sensor.irrigation_zone_4_water_owed') | int(0) }} L owed"
+            icon: mdi:water
+            icon_color: "{{ 'blue' if is_state('binary_sensor.irrigation_zone_4_valve', 'on') else 'grey' }}"
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.irrigation_zone_5_valve
+            primary: Zone 5
+            secondary: "{{ states('sensor.irrigation_zone_5_water_owed') | int(0) }} L owed"
+            icon: mdi:water
+            icon_color: "{{ 'blue' if is_state('binary_sensor.irrigation_zone_5_valve', 'on') else 'grey' }}"
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.irrigation_zone_6_valve
+            primary: Zone 6
+            secondary: "{{ states('sensor.irrigation_zone_6_water_owed') | int(0) }} L owed"
+            icon: mdi:water
+            icon_color: "{{ 'blue' if is_state('binary_sensor.irrigation_zone_6_valve', 'on') else 'grey' }}"
+          - type: entities
+            title: Run a zone
+            entities:
+              - input_select.irrigation_manual_zone
+              - input_select.irrigation_manual_litres
+          - type: custom:mushroom-template-card
+            primary: Run it
+            secondary: >-
+              Zone {{ states('input_select.irrigation_manual_zone') }},
+              {{ states('input_select.irrigation_manual_litres') }} L
+            icon: mdi:play-circle
+            icon_color: green
+            tap_action:
+              action: perform-action
+              perform_action: script.irrigation_run_selected
+              confirmation: {text: "Run the selected zone now?"}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Last 24 hours
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.irrigation_pressure_before_filter
+                name: Before filter
+              - entity: sensor.irrigation_pressure_after_filter
+                name: After filter
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.irrigation_water_flow
+                name: Flow
+          - type: logbook
+            hours_to_show: 24
+            entities:
+              - sensor.irrigation_last_event
+              - sensor.irrigation_last_rejected_command
+
+  - title: Pumps
+    path: pumps
+    icon: mdi:water-pump
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: 2 hp house pump
+          - type: custom:mushroom-template-card
+            entity: switch.pump_2hp
+            primary: >-
+              {{ 'Running' if is_state('binary_sensor.pump_2hp_running', 'on')
+                 else ('On, not drawing power' if is_state('switch.pump_2hp', 'on') else 'Off') }}
+            secondary: >-
+              {{ states('sensor.pump_2hp_power') | float(0) | round(0) }} W
+              {{ '· FAULT latched' if is_state('input_boolean.pump_2hp_fault', 'on') else '' }}
+            icon: mdi:water-pump
+            icon_color: >-
+              {% if is_state('input_boolean.pump_2hp_fault', 'on') %}red
+              {% elif is_state('binary_sensor.pump_2hp_running', 'on') %}green{% else %}grey{% endif %}
+            tap_action: {action: more-info}
+            grid_options: {columns: full}
+          - type: custom:mushroom-template-card
+            primary: Start
+            icon: mdi:play-circle
+            icon_color: green
+            tap_action:
+              action: perform-action
+              perform_action: script.pump_2hp_start
+          - type: custom:mushroom-template-card
+            primary: Stop
+            icon: mdi:stop-circle
+            icon_color: red
+            tap_action:
+              action: perform-action
+              perform_action: script.pump_2hp_stop
+          - {type: tile, entity: timer.pump_2hp_run, name: Time left}
+          - {type: tile, entity: input_number.pump_2hp_run_minutes, name: Run time, features: [{type: numeric-input, style: buttons}]}
+          - {type: tile, entity: sensor.pump_2hp_energy_today, name: Energy today}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: 7.5 hp irrigation pump
+          - type: custom:mushroom-template-card
+            entity: switch.pump
+            primary: >-
+              {{ 'Blocked' if is_state('switch.pump', 'off')
+                 else ('Running' if is_state('binary_sensor.irrigation_pump_running', 'on') else 'Allowed, not running') }}
+            secondary: Started only by the irrigation controller
+            icon: mdi:water-pump
+            icon_color: >-
+              {% if is_state('switch.pump', 'off') %}red
+              {% elif is_state('binary_sensor.irrigation_pump_running', 'on') %}green{% else %}grey{% endif %}
+            tap_action: {action: more-info}
+            grid_options: {columns: full}
+          - type: custom:mushroom-template-card
+            primary: Block it
+            secondary: Stops it at once; allowing again is in Farm settings
+            icon: mdi:hand-back-left
+            icon_color: red
+            tap_action:
+              action: perform-action
+              perform_action: script.pump_main_block
+              confirmation: {text: "Block the 7.5 hp pump? Irrigation stops until it is allowed again."}
+          - {type: tile, entity: binary_sensor.irrigation_3_phase_ok, name: 3-phase power}

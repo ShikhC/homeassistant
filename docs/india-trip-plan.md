@@ -77,8 +77,8 @@ Shop links and prices: `docs/eu-buying-list.md`.
       dose-by-weight.
 - [x] HA irrigation package (`config/packages/irrigation.yaml`).
 - [x] HA pump package (`config/packages/pump.yaml`).
-- [ ] Draft the
-      Irrigation and Pumps dashboard views; `scripts/validate.sh` green.
+- [x] Irrigation and Pumps dashboard views, and the admin-only Farm settings
+      dashboard; `scripts/validate.sh` green.
 - [ ] Choose and buy the wall tablet (8–10", charge limit or smart-plug
       charging).
 

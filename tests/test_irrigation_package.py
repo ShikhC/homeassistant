@@ -45,7 +45,7 @@ def esphome_entities() -> set[str]:
 
 def package_entities() -> set[str]:
     out = set()
-    for key in ("input_boolean", "input_number", "input_datetime", "input_text"):
+    for key in ("input_boolean", "input_number", "input_datetime", "input_text", "input_select"):
         out |= {f"{key}.{k}" for k in PKG[key]}
     out |= {f"sensor.{k}" for k in PKG["utility_meter"]}
     for block in PKG["template"]:

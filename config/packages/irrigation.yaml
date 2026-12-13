@@ -14,6 +14,15 @@ input_boolean:
     name: Irrigation skipped today for rain
     icon: mdi:weather-pouring
 
+input_select:
+  # Manual run from the dashboard, like the pump-room screen.
+  irrigation_manual_zone:
+    name: Zone to run
+    options: ["1", "2", "3", "4", "5", "6"]
+  irrigation_manual_litres:
+    name: Litres to run
+    options: ["500", "1000", "2000", "5000"]
+
 input_datetime:
   irrigation_start_time:
     name: Irrigation start time
@@ -111,6 +120,29 @@ input_number:
     unit_of_measurement: min
     mode: box
 
+  # Fertigation from the owner's settings view.
+  irrigation_fert_litres:
+    name: Fertigation run water
+    min: 500
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+  irrigation_fert_kg:
+    name: Fertigation dose
+    min: 0.1
+    max: 50
+    step: 0.1
+    unit_of_measurement: kg
+    mode: box
+  irrigation_fert_max_min:
+    name: Fertigation dose time cap
+    min: 1
+    max: 120
+    step: 1
+    unit_of_measurement: min
+    mode: box
+
 input_text:
   irrigation_weather_entity:
     name: Weather entity for the rain skip
@@ -204,6 +236,26 @@ script:
         data:
           zone: "{{ zone | int }}"
           litres: "{{ litres | float }}"
+
+  irrigation_run_selected:
+    alias: Irrigation run the selected zone
+    icon: mdi:play-circle
+    sequence:
+      - action: script.irrigation_run_zone
+        data:
+          zone: "{{ states('input_select.irrigation_manual_zone') | int }}"
+          litres: "{{ states('input_select.irrigation_manual_litres') | float }}"
+
+  irrigation_fertigate_selected:
+    alias: Irrigation fertigate the selected zone
+    icon: mdi:flask
+    sequence:
+      - action: script.irrigation_fertigate
+        data:
+          zone: "{{ states('input_select.irrigation_manual_zone') | int }}"
+          litres: "{{ states('input_number.irrigation_fert_litres') | float }}"
+          kg: "{{ states('input_number.irrigation_fert_kg') | float }}"
+          max_minutes: "{{ states('input_number.irrigation_fert_max_min') | int }}"
 
   # Runs a zone, waits for clean water first, then doses. The controller
   # stops the dose at the weight target or the time cap, and closes the

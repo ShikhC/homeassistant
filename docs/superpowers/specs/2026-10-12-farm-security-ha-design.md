@@ -344,6 +344,19 @@ five views as bottom tabs:
    pump run minutes).
 5. **Cameras** (Phase 4): 2×2 live tiles with person badge.
 
+Built so far (2026-12-13): the **Irrigation** view (state and fault, power,
+AUTO, pump and filter chips, flow, pressure, water today and target, Stop
+all, the six zones with valve and litres owed, a manual run by zone and
+litres preset, 24 h pressure and flow graphs and the event log) and the
+**Pumps** view (2 hp start, stop, timer, run time, energy; 7.5 hp status
+and Block). Owner-only controls live in a separate **Farm settings**
+dashboard with `require_admin: true`, so the caretaker never sees it:
+clearing faults, the schedule and May-peak litres, soil feedback and its
+cap, fertigation, the controller's stored settings and safety thresholds,
+allowing the 7.5 hp again, and the 2 hp thresholds and fault reset.
+`tests/test_dashboards.py` checks every entity shown exists and that the
+caretaker's dashboard has no owner-only action.
+
 ## 9. Phases
 
 | Phase | Delivers | Depends on |

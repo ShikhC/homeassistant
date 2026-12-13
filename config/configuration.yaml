@@ -21,6 +21,13 @@ lovelace:
       icon: mdi:shield-home
       show_in_sidebar: true
       filename: dashboards/security.yaml
+    farm-settings:
+      mode: yaml
+      title: Farm settings
+      icon: mdi:cog
+      show_in_sidebar: true
+      require_admin: true
+      filename: dashboards/settings.yaml
 
 logger:
   default: warning

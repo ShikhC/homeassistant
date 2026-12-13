@@ -1,0 +1,158 @@
+# Farm settings: admin-only (require_admin in configuration.yaml), so the
+# caretaker never sees it. Irrigation schedule and limits, fertigation,
+# clearing faults, allowing the 7.5 hp pump again, pump thresholds.
+title: Farm settings
+views:
+  - title: Irrigation
+    path: irrigation
+    icon: mdi:sprinkler-variant
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Faults
+          - type: custom:mushroom-template-card
+            entity: sensor.irrigation_fault
+            primary: "{{ states('sensor.irrigation_fault') }}"
+            secondary: Fix the cause first, then clear
+            icon: mdi:alert
+            icon_color: "{{ 'grey' if is_state('sensor.irrigation_fault', 'none') else 'red' }}"
+            multiline_secondary: true
+            grid_options: {columns: full}
+          - type: custom:mushroom-template-card
+            primary: Clear irrigation fault
+            icon: mdi:alert-remove
+            icon_color: orange
+            tap_action:
+              action: perform-action
+              perform_action: script.irrigation_clear_fault
+              confirmation: {text: "Have you fixed the cause? Clear the fault?"}
+            grid_options: {columns: full}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Daily schedule
+          - type: entities
+            entities:
+              - input_boolean.irrigation_schedule
+              - input_datetime.irrigation_start_time
+              - input_number.irrigation_rain_skip_mm
+              - input_text.irrigation_weather_entity
+              - sensor.irrigation_season_factor
+              - sensor.irrigation_daily_target
+          - type: entities
+            title: Litres per day at the May peak
+            entities:
+              - {entity: input_number.irrigation_z1_peak_litres, name: Zone 1}
+              - {entity: input_number.irrigation_z2_peak_litres, name: Zone 2}
+              - {entity: input_number.irrigation_z3_peak_litres, name: Zone 3}
+              - {entity: input_number.irrigation_z4_peak_litres, name: Zone 4}
+              - {entity: input_number.irrigation_z5_peak_litres, name: Zone 5}
+              - {entity: input_number.irrigation_z6_peak_litres, name: Zone 6}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Soil feedback
+          - type: entities
+            entities:
+              - input_number.irrigation_auto_adjust_pct
+              - input_number.irrigation_soil_adjust_pct
+              - input_number.irrigation_soil_low_pct
+              - input_number.irrigation_soil_high_pct
+              - input_text.irrigation_soil_entity
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fertigation
+          - type: entities
+            entities:
+              - input_select.irrigation_manual_zone
+              - input_number.irrigation_fert_litres
+              - input_number.irrigation_fert_kg
+              - input_number.irrigation_fert_max_min
+              - input_number.irrigation_preflush_min
+          - type: custom:mushroom-template-card
+            primary: Fertigate
+            secondary: >-
+              Zone {{ states('input_select.irrigation_manual_zone') }},
+              {{ states('input_number.irrigation_fert_kg') }} kg in
+              {{ states('input_number.irrigation_fert_litres') | int }} L
+            icon: mdi:flask
+            icon_color: green
+            tap_action:
+              action: perform-action
+              perform_action: script.irrigation_fertigate_selected
+              confirmation: {text: "Start this fertigation run?"}
+            grid_options: {columns: full}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Controller (stored on the board)
+          - type: entities
+            entities:
+              - number.irrigation_zones_at_once
+              - switch.irrigation_block_automatic_resume
+              - number.irrigation_resume_after_grid_stable
+              - number.irrigation_allowed_window_start
+              - number.irrigation_allowed_window_end
+              - switch.irrigation_fallback_schedule_enabled
+              - number.irrigation_fallback_litres_per_zone
+          - type: entities
+            title: Safety thresholds
+            entities:
+              - number.irrigation_overpressure_trip
+              - number.irrigation_burst_low_pressure
+              - number.irrigation_no_flow_trip_after
+          - type: entities
+            title: Expected flow per zone (from commissioning)
+            entities:
+              - {entity: number.irrigation_zone_1_expected_flow, name: Zone 1}
+              - {entity: number.irrigation_zone_2_expected_flow, name: Zone 2}
+              - {entity: number.irrigation_zone_3_expected_flow, name: Zone 3}
+              - {entity: number.irrigation_zone_4_expected_flow, name: Zone 4}
+              - {entity: number.irrigation_zone_5_expected_flow, name: Zone 5}
+              - {entity: number.irrigation_zone_6_expected_flow, name: Zone 6}
+
+  - title: Pumps
+    path: pumps
+    icon: mdi:water-pump
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: 7.5 hp kill switch
+          - type: tile
+            entity: switch.pump
+            name: Allowed to run
+            features: [{type: toggle}]
+          - type: markdown
+            content: >-
+              Turning this on only allows the controller to run irrigation
+              again. Off stops the pump at once.
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: 2 hp pump
+          - type: entities
+            entities:
+              - input_number.pump_2hp_normal_w
+              - input_number.pump_2hp_dry_w
+              - input_boolean.pump_2hp_fault
+              - sensor.pump_2hp_energy_month
+          - type: custom:mushroom-template-card
+            primary: Reset 2 hp pump fault
+            icon: mdi:alert-remove
+            icon_color: orange
+            tap_action:
+              action: perform-action
+              perform_action: script.pump_2hp_reset_fault
+              confirmation: {text: "Have you checked the water level? Reset the fault?"}
