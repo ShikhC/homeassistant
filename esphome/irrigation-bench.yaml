@@ -1,0 +1,8 @@
+# Bench build: identical to irrigation.yaml but with the pressure checks off,
+# for testing before the analog module arrives. Never flash this to the
+# board that goes to the farm.
+substitutions:
+  pressure_checks: "false"
+
+packages:
+  farm: !include irrigation.yaml

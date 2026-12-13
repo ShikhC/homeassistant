@@ -1,0 +1,407 @@
+# Pump-room irrigation controller: Waveshare ESP32-S3-ETH-8DI-8RO.
+# Design: docs/superpowers/specs/2026-12-12-drip-irrigation-design.md §5–6.
+# The run and safety logic lives in irrigation_logic.h; this file only wires
+# the hardware to it. HA never switches a relay directly: it calls the
+# run_zones / stop_all / dose actions below.
+#
+# Flash for the farm:   esphome run irrigation.yaml
+# Bench test, no analog module yet:   esphome run irrigation-bench.yaml
+
+substitutions:
+  name: irrigation
+  pressure_checks: "true"   # irrigation-bench.yaml sets "false"
+  litres_per_pulse: "10"    # water meter's pulse value; set from its label
+  analog_address: "1"       # Waveshare analog module (factory default)
+
+esphome:
+  name: ${name}
+  friendly_name: Irrigation
+  includes:
+    - irrigation_logic.h
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(ha_seen_ms) = millis();
+          id(ctl).s.pressure_checks = ${pressure_checks};
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+ethernet:
+  type: W5500
+  clk_pin: GPIO15
+  mosi_pin: GPIO13
+  miso_pin: GPIO14
+  cs_pin: GPIO16
+  interrupt_pin: GPIO12
+
+logger:
+
+ota:
+  - platform: esphome
+    password: !secret irrigation_ota_password
+
+web_server:
+  port: 80
+  version: 3
+  auth:
+    type: digest
+    username: !secret irrigation_web_username
+    password: !secret irrigation_web_password
+
+api:
+  encryption:
+    key: !secret irrigation_api_key
+  actions:
+    # litres per zone, zones 1..6; 0 for zones not wanted.
+    - action: run_zones
+      variables:
+        litres: float[]
+      then:
+        - lambda: |-
+            std::array<float, irr::NZ> l{};
+            for (size_t i = 0; i < litres.size() && i < l.size(); i++) l[i] = litres[i];
+            if (!id(ctl).run(l, id(last_in))) id(t_last_error).publish_state(id(ctl).last_error());
+    - action: run_zone
+      variables:
+        zone: int
+        litres: float
+      then:
+        - lambda: |-
+            if (zone < 1 || zone > irr::NZ) { id(t_last_error).publish_state("zone must be 1-6"); return; }
+            std::array<float, irr::NZ> l{};
+            l[zone - 1] = litres;
+            if (!id(ctl).run(l, id(last_in))) id(t_last_error).publish_state(id(ctl).last_error());
+    - action: stop_all
+      then:
+        - lambda: id(ctl).stop_all(id(last_in));
+    - action: clear_fault
+      then:
+        - lambda: id(ctl).clear_fault();
+    # kg: target, used when the scale is wired to this board (scale_on_board.yaml);
+    # otherwise HA watches its own scale and calls stop_dose. max_s: time cap.
+    - action: dose
+      variables:
+        kg: float
+        max_s: int
+      then:
+        - lambda: |-
+            if (max_s <= 0 || !id(ctl).dose(kg, (uint32_t) max_s, id(last_in)))
+              id(t_last_error).publish_state(id(ctl).last_error());
+    - action: stop_dose
+      then:
+        - lambda: id(ctl).stop_dose();
+
+globals:
+  - id: ctl
+    type: irr::Controller
+  - id: last_in
+    type: irr::Inputs
+  - id: ha_seen_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: last_ai_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: last_pulse_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: total_l
+    type: float
+    initial_value: "0"
+  - id: tank_kg
+    type: float
+    initial_value: "NAN"
+  - id: event_n
+    type: int
+    initial_value: "0"
+
+# RTC keeps time with no internet, for the window and the fallback schedule.
+i2c:
+  sda: GPIO42
+  scl: GPIO41
+  frequency: 100kHz
+
+time:
+  - platform: pcf85063
+    id: rtc
+  - platform: homeassistant
+    on_time_sync:
+      then:
+        - pcf85063.write_time: {id: rtc}
+  - platform: sntp
+    on_time_sync:
+      then:
+        - pcf85063.write_time: {id: rtc}
+
+# The 8 relays sit on a PCA9554 I/O expander. All internal: only the logic
+# switches them.
+pca9554:
+  - id: io_hub
+    address: 0x20
+
+switch:
+  - {platform: gpio, id: r_pump, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 0, mode: {output: true}}}
+  - {platform: gpio, id: r_zone1, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 1, mode: {output: true}}}
+  - {platform: gpio, id: r_zone2, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 2, mode: {output: true}}}
+  - {platform: gpio, id: r_zone3, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 3, mode: {output: true}}}
+  - {platform: gpio, id: r_zone4, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 4, mode: {output: true}}}
+  - {platform: gpio, id: r_zone5, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 5, mode: {output: true}}}
+  - {platform: gpio, id: r_zone6, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 6, mode: {output: true}}}
+  - {platform: gpio, id: r_fert, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 7, mode: {output: true}}}
+
+  - platform: template
+    id: sw_auto_block
+    name: Block automatic resume
+    icon: mdi:pause-octagon
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+  - platform: template
+    id: sw_fallback
+    name: Fallback schedule enabled
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    entity_category: config
+
+button:
+  - platform: template
+    name: Stop all
+    icon: mdi:stop-circle
+    on_press:
+      - lambda: id(ctl).stop_all(id(last_in));
+  - platform: template
+    name: Clear fault
+    icon: mdi:alert-remove
+    on_press:
+      - lambda: id(ctl).clear_fault();
+
+# Digital inputs: isolated, dry contacts to DGND.
+binary_sensor:
+  - platform: gpio
+    id: di_grid_ok
+    name: 3-phase OK
+    pin: {number: GPIO5, mode: {input: true, pullup: true}, inverted: true}
+    filters: [{delayed_on_off: 100ms}]
+  - platform: gpio
+    id: di_auto
+    name: Selector in AUTO
+    pin: {number: GPIO6, mode: {input: true, pullup: true}, inverted: true}
+    filters: [{delayed_on_off: 100ms}]
+  - platform: gpio
+    id: di_pump_running
+    name: Pump running
+    pin: {number: GPIO7, mode: {input: true, pullup: true}, inverted: true}
+    filters: [{delayed_on_off: 100ms}]
+  - platform: gpio
+    id: di_tripped
+    name: Overload or E-STOP tripped
+    device_class: problem
+    pin: {number: GPIO8, mode: {input: true, pullup: true}, inverted: true}
+    filters: [{delayed_on_off: 100ms}]
+  - platform: gpio
+    id: di_tank_low
+    name: Fertiliser tank low
+    pin: {number: GPIO9, mode: {input: true, pullup: true}, inverted: true}
+    filters: [{delayed_on_off: 1s}]
+
+  - {platform: template, name: Pump commanded, lambda: "return id(r_pump).state;"}
+  - {platform: template, name: Zone 1 valve, lambda: "return id(r_zone1).state;"}
+  - {platform: template, name: Zone 2 valve, lambda: "return id(r_zone2).state;"}
+  - {platform: template, name: Zone 3 valve, lambda: "return id(r_zone3).state;"}
+  - {platform: template, name: Zone 4 valve, lambda: "return id(r_zone4).state;"}
+  - {platform: template, name: Zone 5 valve, lambda: "return id(r_zone5).state;"}
+  - {platform: template, name: Zone 6 valve, lambda: "return id(r_zone6).state;"}
+  - {platform: template, name: Fertigation valve, lambda: "return id(r_fert).state;"}
+
+# RS485 to the Waveshare analog module. Its RS485 default is 9600 8N1;
+# confirm on the bench. Channel 1 = P1 (before filter), 2 = P2 (after).
+uart:
+  id: rs485
+  tx_pin: GPIO17
+  rx_pin: GPIO18
+  baud_rate: 9600
+
+modbus:
+  id: mb
+  uart_id: rs485
+
+modbus_controller:
+  - id: ai8
+    modbus_id: mb
+    address: ${analog_address}
+    update_interval: 1s
+
+sensor:
+  - platform: modbus_controller
+    modbus_controller_id: ai8
+    id: p1_ua
+    name: P1 loop current
+    entity_category: diagnostic
+    register_type: read
+    address: 0x0000
+    value_type: U_WORD
+    unit_of_measurement: µA
+    on_value:
+      - lambda: id(last_ai_ms) = millis();
+  - platform: modbus_controller
+    modbus_controller_id: ai8
+    id: p2_ua
+    name: P2 loop current
+    entity_category: diagnostic
+    register_type: read
+    address: 0x0001
+    value_type: U_WORD
+    unit_of_measurement: µA
+    on_value:
+      - lambda: id(last_ai_ms) = millis();
+
+  - platform: template
+    name: Pressure before filter
+    unit_of_measurement: bar
+    device_class: pressure
+    accuracy_decimals: 2
+    update_interval: 2s
+    lambda: |-
+      if (!id(p1_ua).has_state() || !irr::loop_ok(id(p1_ua).state)) return NAN;
+      return irr::ua_to_bar(id(p1_ua).state);
+  - platform: template
+    name: Pressure after filter
+    unit_of_measurement: bar
+    device_class: pressure
+    accuracy_decimals: 2
+    update_interval: 2s
+    lambda: |-
+      if (!id(p2_ua).has_state() || !irr::loop_ok(id(p2_ua).state)) return NAN;
+      return irr::ua_to_bar(id(p2_ua).state);
+
+  - platform: pulse_meter
+    id: meter_flow
+    name: Water flow
+    pin: {number: GPIO4, mode: {input: true, pullup: true}, inverted: true}
+    internal_filter: 100ms
+    timeout: 2min
+    unit_of_measurement: m³/h
+    accuracy_decimals: 2
+    filters:
+      - lambda: return x * ${litres_per_pulse} * 60.0 / 1000.0;
+    total:
+      name: Water total
+      unit_of_measurement: m³
+      device_class: water
+      state_class: total_increasing
+      accuracy_decimals: 2
+      filters:
+        - lambda: return x * ${litres_per_pulse} / 1000.0;
+      on_raw_value:
+        - lambda: |-
+            id(total_l) = x * ${litres_per_pulse};
+            id(last_pulse_ms) = millis();
+
+  - {platform: template, name: Zone 1 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[0];"}
+  - {platform: template, name: Zone 2 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[1];"}
+  - {platform: template, name: Zone 3 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[2];"}
+  - {platform: template, name: Zone 4 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[3];"}
+  - {platform: template, name: Zone 5 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[4];"}
+  - {platform: template, name: Zone 6 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[5];"}
+
+# Settings, stored on the board. Owner/admin only: keep them off the
+# caretaker's dashboard.
+number:
+  - {platform: template, id: n_max_zones, name: Zones at once, optimistic: true, restore_value: true, initial_value: 1, min_value: 1, max_value: 3, step: 1, mode: box, entity_category: config}
+  - {platform: template, id: n_p_max, name: Overpressure trip, unit_of_measurement: bar, optimistic: true, restore_value: true, initial_value: 3.2, min_value: 1, max_value: 6, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_p2_low, name: Burst low pressure, unit_of_measurement: bar, optimistic: true, restore_value: true, initial_value: 0.5, min_value: 0, max_value: 3, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_no_flow_s, name: No-flow trip after, unit_of_measurement: s, optimistic: true, restore_value: true, initial_value: 20, min_value: 10, max_value: 120, step: 1, mode: box, entity_category: config}
+  - {platform: template, id: n_resume_s, name: Resume after grid stable, unit_of_measurement: s, optimistic: true, restore_value: true, initial_value: 180, min_value: 60, max_value: 600, step: 10, mode: box, entity_category: config}
+  - {platform: template, id: n_window_start, name: Allowed window start, unit_of_measurement: h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 23, step: 1, mode: box, entity_category: config}
+  - {platform: template, id: n_window_end, name: Allowed window end, unit_of_measurement: h, optimistic: true, restore_value: true, initial_value: 24, min_value: 1, max_value: 24, step: 1, mode: box, entity_category: config}
+  - {platform: template, id: n_fallback_l, name: Fallback litres per zone, unit_of_measurement: L, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 100000, step: 100, mode: box, entity_category: config}
+  - {platform: template, id: n_flow_z1, name: Zone 1 expected flow, unit_of_measurement: m³/h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 60, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_flow_z2, name: Zone 2 expected flow, unit_of_measurement: m³/h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 60, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_flow_z3, name: Zone 3 expected flow, unit_of_measurement: m³/h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 60, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_flow_z4, name: Zone 4 expected flow, unit_of_measurement: m³/h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 60, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_flow_z5, name: Zone 5 expected flow, unit_of_measurement: m³/h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 60, step: 0.1, mode: box, entity_category: config}
+  - {platform: template, id: n_flow_z6, name: Zone 6 expected flow, unit_of_measurement: m³/h, optimistic: true, restore_value: true, initial_value: 0, min_value: 0, max_value: 60, step: 0.1, mode: box, entity_category: config}
+
+text_sensor:
+  - {platform: template, id: t_state, name: Irrigation state}
+  - {platform: template, id: t_fault, name: Irrigation fault}
+  - {platform: template, id: t_last_event, name: Irrigation last event}
+  - {platform: template, id: t_last_error, name: Irrigation last rejected command}
+
+interval:
+  # The control loop.
+  - interval: 200ms
+    then:
+      - lambda: |-
+          auto &c = id(ctl);
+          c.s.max_zones = (int) id(n_max_zones).state;
+          c.s.p_max_bar = id(n_p_max).state;
+          c.s.p2_low_bar = id(n_p2_low).state;
+          c.s.no_flow_ms = (uint32_t) (id(n_no_flow_s).state * 1000);
+          c.s.resume_delay_ms = (uint32_t) (id(n_resume_s).state * 1000);
+          c.s.auto_resume = !id(sw_auto_block).state;
+          const float zf[irr::NZ] = {id(n_flow_z1).state, id(n_flow_z2).state, id(n_flow_z3).state,
+                                     id(n_flow_z4).state, id(n_flow_z5).state, id(n_flow_z6).state};
+          for (int i = 0; i < irr::NZ; i++) c.s.zone_flow_m3h[i] = std::isnan(zf[i]) ? 0 : zf[i];
+
+          irr::Inputs in;
+          in.now_ms = millis();
+          in.grid_ok = id(di_grid_ok).state;
+          in.auto_sel = id(di_auto).state;
+          in.pump_running = id(di_pump_running).state;
+          in.tripped = id(di_tripped).state;
+          in.p1_ua = id(p1_ua).has_state() ? id(p1_ua).state : NAN;
+          in.p2_ua = id(p2_ua).has_state() ? id(p2_ua).state : NAN;
+          in.last_ai_ms = id(last_ai_ms);
+          in.flow_m3h = std::isnan(id(meter_flow).state) ? 0 : id(meter_flow).state;
+          in.last_pulse_ms = id(last_pulse_ms);
+          in.total_l = id(total_l);
+          in.tank_kg = id(tank_kg);
+          int ws = (int) id(n_window_start).state, we = (int) id(n_window_end).state;
+          auto t = id(rtc).now();
+          if (ws == 0 && we >= 24) in.in_window = true;
+          else if (!t.is_valid()) in.in_window = false;
+          else if (ws < we) in.in_window = t.hour >= ws && t.hour < we;
+          else in.in_window = t.hour >= ws || t.hour < we;
+          id(last_in) = in;
+
+          auto out = c.step(in);
+          auto set = [](esphome::switch_::Switch *sw, bool on) {
+            if (sw->state != on) { if (on) sw->turn_on(); else sw->turn_off(); }
+          };
+          set(&id(r_pump), out.pump);
+          esphome::switch_::Switch *zones[irr::NZ] = {&id(r_zone1), &id(r_zone2), &id(r_zone3),
+                                                      &id(r_zone4), &id(r_zone5), &id(r_zone6)};
+          for (int i = 0; i < irr::NZ; i++) set(zones[i], out.zone[i]);
+          set(&id(r_fert), out.fert);
+
+          std::string st = irr::state_name(c.state());
+          if (id(t_state).state != st) id(t_state).publish_state(st);
+          std::string f = c.fault().empty() ? "none" : c.fault();
+          if (id(t_fault).state != f) id(t_fault).publish_state(f);
+          std::string ev = c.take_events();
+          if (!ev.empty()) {
+            id(event_n)++;
+            id(t_last_event).publish_state("#" + std::to_string(id(event_n)) + " " + ev);
+          }
+          if (esphome::api::global_api_server != nullptr && esphome::api::global_api_server->is_connected())
+            id(ha_seen_ms) = millis();
+
+  # Fallback schedule when HA has been unreachable for 24 h.
+  - interval: 60s
+    then:
+      - lambda: |-
+          auto t = id(rtc).now();
+          int day = t.is_valid() ? t.year * 400 + t.day_of_year : -1;
+          std::array<float, irr::NZ> l{};
+          l.fill(id(n_fallback_l).state);
+          id(ctl).maybe_fallback(id(last_in), id(ha_seen_ms), day, l, id(sw_fallback).state && id(n_fallback_l).state > 0);

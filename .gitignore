@@ -10,3 +10,5 @@ config/tts/
 config/secrets.yaml
 exports/
 .DS_Store
+esphome/secrets.yaml
+esphome/.esphome/
