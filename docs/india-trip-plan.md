@@ -76,7 +76,8 @@ Shop links and prices: `docs/eu-buying-list.md`.
       water bottles (1 L ≈ 1 kg), build the status screen, test tare and
       dose-by-weight.
 - [x] HA irrigation package (`config/packages/irrigation.yaml`).
-- [ ] Draft the HA `pump.yaml` package and the
+- [x] HA pump package (`config/packages/pump.yaml`).
+- [ ] Draft the
       Irrigation and Pumps dashboard views; `scripts/validate.sh` green.
 - [ ] Choose and buy the wall tablet (8–10", charge limit or smart-plug
       charging).

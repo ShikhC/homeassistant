@@ -1,0 +1,229 @@
+# Pumps (security spec §6).
+# - 2 hp house pump: BASIC-ZB1GSP `pump_2hp`, started and stopped from HA,
+#   with a run timer, a start check and dry-run protection from its power.
+# - 7.5 hp irrigation pump: started only by the pump-room controller. The
+#   BASIC-ZB1GSP `pump` is its remote kill switch; nothing here turns it on.
+# The two pumps never run together.
+
+input_number:
+  pump_2hp_run_minutes:
+    name: 2 hp pump run time
+    min: 5
+    max: 240
+    step: 5
+    unit_of_measurement: min
+    mode: box
+  # Set after a week of real readings. Until then the start check uses half
+  # of the minimum (250 W) and dry-run protection is off.
+  pump_2hp_normal_w:
+    name: 2 hp pump normal running power
+    min: 500
+    max: 3000
+    step: 10
+    unit_of_measurement: W
+    mode: box
+  pump_2hp_dry_w:
+    name: 2 hp pump dry-run below
+    min: 0
+    max: 3000
+    step: 10
+    unit_of_measurement: W
+    mode: box
+
+input_boolean:
+  pump_2hp_fault:
+    name: 2 hp pump fault (latched)
+    icon: mdi:alert-octagon
+
+timer:
+  pump_2hp_run:
+    name: 2 hp pump run timer
+    restore: true
+
+utility_meter:
+  pump_2hp_energy_today:
+    name: 2 hp pump energy today
+    source: sensor.pump_2hp_energy
+    cycle: daily
+  pump_2hp_energy_month:
+    name: 2 hp pump energy this month
+    source: sensor.pump_2hp_energy
+    cycle: monthly
+
+template:
+  - binary_sensor:
+      - name: Pump 2hp running
+        unique_id: pump_2hp_running
+        device_class: running
+        state: >-
+          {{ states('sensor.pump_2hp_power') | float(0)
+             > states('input_number.pump_2hp_normal_w') | float(500) * 0.5 }}
+
+script:
+  pump_2hp_start:
+    alias: Start 2 hp pump
+    icon: mdi:water-pump
+    mode: single
+    sequence:
+      - if:
+          - condition: state
+            entity_id: input_boolean.pump_2hp_fault
+            state: "on"
+        then:
+          - action: notify.security_phones
+            data:
+              title: 2 hp pump
+              message: "Not started: a fault is latched. Check the pump, then reset the fault."
+          - stop: Fault latched
+      - if:
+          - condition: state
+            entity_id: binary_sensor.irrigation_pump_running
+            state: "on"
+        then:
+          - action: notify.security_phones
+            data:
+              title: 2 hp pump
+              message: "Not started: the 7.5 hp irrigation pump is running."
+          - stop: Irrigation pump running
+      - action: switch.turn_on
+        target: {entity_id: switch.pump_2hp}
+      - action: timer.start
+        target: {entity_id: timer.pump_2hp_run}
+        data:
+          duration:
+            minutes: "{{ states('input_number.pump_2hp_run_minutes') | int(30) }}"
+
+  pump_2hp_stop:
+    alias: Stop 2 hp pump
+    icon: mdi:stop-circle
+    sequence:
+      - action: switch.turn_off
+        target: {entity_id: switch.pump_2hp}
+      - action: timer.cancel
+        target: {entity_id: timer.pump_2hp_run}
+
+  pump_2hp_reset_fault:
+    alias: Reset 2 hp pump fault
+    icon: mdi:alert-remove
+    sequence:
+      - action: input_boolean.turn_off
+        target: {entity_id: input_boolean.pump_2hp_fault}
+
+  # The kill switch only ever stops the 7.5 hp. Turning it back on just
+  # permits the controller's runs again.
+  pump_main_block:
+    alias: Block the 7.5 hp pump
+    icon: mdi:hand-back-left
+    sequence:
+      - action: switch.turn_off
+        target: {entity_id: switch.pump}
+
+automation:
+  - id: pump_2hp_timer_end
+    alias: 2 hp pump timer end
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data: {entity_id: timer.pump_2hp_run}
+    actions:
+      - action: switch.turn_off
+        target: {entity_id: switch.pump_2hp}
+      - action: notify.security_phones
+        data:
+          title: 2 hp pump
+          message: "Stopped after {{ states('input_number.pump_2hp_run_minutes') | int }} min."
+
+  # Switched off by hand, by the selector or a power cut: stop the timer too.
+  - id: pump_2hp_off_cancels_timer
+    alias: 2 hp pump off cancels its timer
+    triggers:
+      - trigger: state
+        entity_id: switch.pump_2hp
+        to: "off"
+    actions:
+      - action: timer.cancel
+        target: {entity_id: timer.pump_2hp_run}
+
+  - id: pump_2hp_start_check
+    alias: 2 hp pump start check
+    triggers:
+      - trigger: state
+        entity_id: switch.pump_2hp
+        to: "on"
+        for: "00:00:15"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.pump_2hp_running
+        state: "off"
+    actions:
+      - action: script.pump_2hp_stop
+      - action: notify.security_phones
+        data:
+          title: 2 hp pump
+          message: >-
+            Did not start: {{ states('sensor.pump_2hp_power') | float(0) | round(0) }} W after 15 s.
+            Check the selector is in AUTO and the starter.
+
+  - id: pump_2hp_dry_run
+    alias: 2 hp pump dry-run protection
+    triggers:
+      - trigger: template
+        value_template: >-
+          {% set dry = states('input_number.pump_2hp_dry_w') | float(0) %}
+          {% set p = states('sensor.pump_2hp_power') | float(0) %}
+          {{ dry > 0 and is_state('switch.pump_2hp', 'on') and 0 < p < dry }}
+        for: "00:00:10"
+    conditions:
+      # Not during the first 30 s, while the motor is still starting.
+      - condition: template
+        value_template: "{{ (now() - states.switch.pump_2hp.last_changed).total_seconds() > 30 }}"
+    actions:
+      - action: script.pump_2hp_stop
+      - action: input_boolean.turn_on
+        target: {entity_id: input_boolean.pump_2hp_fault}
+      - action: notify.security_phones
+        data:
+          title: 2 hp pump FAULT
+          message: >-
+            Stopped: {{ states('sensor.pump_2hp_power') | float(0) | round(0) }} W looks like dry running.
+            Check the water level, then reset the fault.
+          data:
+            priority: high
+            ttl: 0
+
+  - id: pump_never_both
+    alias: Pumps never run together
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.irrigation_pump_running
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: switch.pump_2hp
+        state: "on"
+    actions:
+      - action: script.pump_2hp_stop
+      - action: notify.security_phones
+        data:
+          title: 2 hp pump
+          message: "Stopped: the 7.5 hp irrigation pump started."
+
+  - id: pump_main_blocked_notify
+    alias: 7.5 hp pump blocked notice
+    triggers:
+      - trigger: state
+        entity_id: switch.pump
+        to: "off"
+      - trigger: state
+        entity_id: switch.pump
+        to: "on"
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.from_state.state in ['on', 'off'] }}"
+    actions:
+      - action: notify.security_phones
+        data:
+          title: 7.5 hp pump
+          message: >-
+            {{ 'Blocked: irrigation cannot run until it is allowed again.' if trigger.to_state.state == 'off'
+               else 'Allowed again: the controller can run irrigation.' }}

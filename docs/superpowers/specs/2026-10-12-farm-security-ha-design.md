@@ -278,6 +278,18 @@ mode. Wiring: `docs/wiring/pump-starter.md`.
 
 Thresholds are set after a week of real power readings.
 
+### 6.3 Package
+
+`config/packages/pump.yaml` (tests: `tests/test_pump_package.py`). Scripts:
+start the 2 hp (refused while a fault is latched or the 7.5 hp runs), stop
+it, reset its fault, and block the 7.5 hp. The 7.5 hp kill switch is only
+ever turned **off** by HA; allowing it again is a person's tap on
+`switch.pump`, and a test checks nothing in the package turns it on. If the
+7.5 hp starts while the 2 hp runs, the 2 hp is stopped. Every change of the
+kill switch is announced. Settings to enter after a week of readings:
+normal running power (start check = half of it) and the dry-run threshold
+(0 = off).
+
 ## 7. Repository and configuration layout
 
 ```
