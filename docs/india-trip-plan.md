@@ -49,13 +49,14 @@ adopts the devices on arrival.
 Shop links and prices: `docs/eu-buying-list.md`.
 
 
-- [ ] Waveshare ESP32-S3-ETH-8DI-8RO (about €50; OpenELAB NL)
-- [ ] Waveshare Modbus RTU Analog Input 8CH (about €25–40; ELTY PL, MEK NL)
-- [ ] 4–20 mA signal generator (about €15–50) for bench tests
-- [ ] 3.3 V USB-to-serial adapter (about €5) for flashing the 4CH Pro R3s
-- [ ] Optional, to pre-build the panel: DIN enclosure, DIN rail, 24 V DC PSU
-      (Mean Well HDR-60-24), 24 V DC interposing relay, DIN terminals,
-      ferrules, labels
+- [x] Controller, analog module (arrives early January), bench tools, panel
+      parts (PSU, Finder relays, WAGO terminals, Noark enclosure), crimper,
+      stripper, wire, surge protectors, M5Stack Tough and Scale Kit, S2108
+      and LoRaWAN kit: bought (see the list for details).
+- [x] Transformer (Vemer TMC 40/24), WAGO 2002-1611 fuse terminal and
+      4 × ESKA 522.020 fuses: ordered.
+- [x] Cat6 patch cable (1.5 m).
+- [ ] Wire marker clips 0–9.
 
 ### 1.4 Build and bench-test
 

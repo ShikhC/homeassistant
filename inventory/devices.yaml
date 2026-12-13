@@ -19,8 +19,8 @@ stock:
   4CH-PRO-R3: 4
   THR320D: 3
   POWR320D: 1
-  WS-ESP32-S3-8DI-8RO: 0
-  WS-MODBUS-AI8: 0
+  WS-ESP32-S3-8DI-8RO: 1
+  WS-MODBUS-AI8: 1
 
 gangs:
   MINI-ZB2GS: 2
@@ -50,8 +50,8 @@ devices:
   - {name: pump_2hp, model: BASIC-ZB1GSP, status: owned, location: Pump room, outputs: {l1: 2 hp starter coil circuit}}
   - {name: storage_fans_a, model: 4CH-PRO-R3, status: owned, location: Storage (Wi-Fi ESPHome), outputs: {l1: fan 1, l2: fan 2, l3: fan 3, l4: fan 4}}
   - {name: storage_fans_b, model: 4CH-PRO-R3, status: owned, location: Storage (Wi-Fi ESPHome), outputs: {l1: fan 5, l2: spare, l3: spare, l4: spare}}
-  - {name: irrigation, model: WS-ESP32-S3-8DI-8RO, status: to_buy, location: Pump room panel (Ethernet ESPHome), outputs: {l1: 7.5 hp start via interposing relay, l2: zone 1, l3: zone 2, l4: zone 3, l5: zone 4, l6: zone 5, l7: zone 6, l8: fertigation}}
-  - {name: irrigation_ai, model: WS-MODBUS-AI8, status: to_buy, location: Pump room panel (RS485 to irrigation)}
+  - {name: irrigation, model: WS-ESP32-S3-8DI-8RO, status: owned, location: Pump room panel (Ethernet ESPHome), outputs: {l1: 7.5 hp start via interposing relay, l2: zone 1, l3: zone 2, l4: zone 3, l5: zone 4, l6: zone 5, l7: zone 6, l8: fertigation}}
+  - {name: irrigation_ai, model: WS-MODBUS-AI8, status: owned, location: Pump room panel (RS485 to irrigation)}
 
   - {name: presence_north, model: SNZB-03PR2, status: owned, location: Exterior North}
   - {name: presence_east, model: SNZB-03PR2, status: owned, location: Exterior East}
