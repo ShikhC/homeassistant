@@ -25,6 +25,9 @@ esphome:
           id(ha_seen_ms) = millis();
           id(ctl).s.pressure_checks = ${pressure_checks};
 
+packages:
+  screen_link: !include irrigation_screen_link.yaml
+
 esp32:
   board: esp32-s3-devkitc-1
   flash_size: 16MB
@@ -120,6 +123,9 @@ globals:
   - id: tank_kg
     type: float
     initial_value: "NAN"
+  - id: tank_kg_ms
+    type: uint32_t
+    initial_value: "0"
   - id: event_n
     type: int
     initial_value: "0"
@@ -213,14 +219,14 @@ binary_sensor:
     pin: {number: GPIO9, mode: {input: true, pullup: true}, inverted: true}
     filters: [{delayed_on_off: 1s}]
 
-  - {platform: template, name: Pump commanded, lambda: "return id(r_pump).state;"}
-  - {platform: template, name: Zone 1 valve, lambda: "return id(r_zone1).state;"}
-  - {platform: template, name: Zone 2 valve, lambda: "return id(r_zone2).state;"}
-  - {platform: template, name: Zone 3 valve, lambda: "return id(r_zone3).state;"}
-  - {platform: template, name: Zone 4 valve, lambda: "return id(r_zone4).state;"}
-  - {platform: template, name: Zone 5 valve, lambda: "return id(r_zone5).state;"}
-  - {platform: template, name: Zone 6 valve, lambda: "return id(r_zone6).state;"}
-  - {platform: template, name: Fertigation valve, lambda: "return id(r_fert).state;"}
+  - {platform: template, id: bs_pump, name: Pump commanded, lambda: "return id(r_pump).state;"}
+  - {platform: template, id: bs_z1, name: Zone 1 valve, lambda: "return id(r_zone1).state;"}
+  - {platform: template, id: bs_z2, name: Zone 2 valve, lambda: "return id(r_zone2).state;"}
+  - {platform: template, id: bs_z3, name: Zone 3 valve, lambda: "return id(r_zone3).state;"}
+  - {platform: template, id: bs_z4, name: Zone 4 valve, lambda: "return id(r_zone4).state;"}
+  - {platform: template, id: bs_z5, name: Zone 5 valve, lambda: "return id(r_zone5).state;"}
+  - {platform: template, id: bs_z6, name: Zone 6 valve, lambda: "return id(r_zone6).state;"}
+  - {platform: template, id: bs_fert, name: Fertigation valve, lambda: "return id(r_fert).state;"}
 
 # RS485 to the Waveshare analog module. Its RS485 default is 9600 8N1;
 # confirm on the bench. Channel 1 = P1 (before filter), 2 = P2 (after).
@@ -265,6 +271,7 @@ sensor:
       - lambda: id(last_ai_ms) = millis();
 
   - platform: template
+    id: p1_bar
     name: Pressure before filter
     unit_of_measurement: bar
     device_class: pressure
@@ -274,6 +281,7 @@ sensor:
       if (!id(p1_ua).has_state() || !irr::loop_ok(id(p1_ua).state)) return NAN;
       return irr::ua_to_bar(id(p1_ua).state);
   - platform: template
+    id: p2_bar
     name: Pressure after filter
     unit_of_measurement: bar
     device_class: pressure
@@ -294,6 +302,7 @@ sensor:
     filters:
       - lambda: return x * ${litres_per_pulse} * 60.0 / 1000.0;
     total:
+      id: meter_total
       name: Water total
       unit_of_measurement: m³
       device_class: water
@@ -306,12 +315,12 @@ sensor:
             id(total_l) = x * ${litres_per_pulse};
             id(last_pulse_ms) = millis();
 
-  - {platform: template, name: Zone 1 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[0];"}
-  - {platform: template, name: Zone 2 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[1];"}
-  - {platform: template, name: Zone 3 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[2];"}
-  - {platform: template, name: Zone 4 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[3];"}
-  - {platform: template, name: Zone 5 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[4];"}
-  - {platform: template, name: Zone 6 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[5];"}
+  - {platform: template, id: owed_z1, name: Zone 1 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[0];"}
+  - {platform: template, id: owed_z2, name: Zone 2 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[1];"}
+  - {platform: template, id: owed_z3, name: Zone 3 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[2];"}
+  - {platform: template, id: owed_z4, name: Zone 4 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[3];"}
+  - {platform: template, id: owed_z5, name: Zone 5 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[4];"}
+  - {platform: template, id: owed_z6, name: Zone 6 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[5];"}
 
 # Settings, stored on the board. Owner/admin only: keep them off the
 # caretaker's dashboard.
@@ -365,7 +374,7 @@ interval:
           in.flow_m3h = std::isnan(id(meter_flow).state) ? 0 : id(meter_flow).state;
           in.last_pulse_ms = id(last_pulse_ms);
           in.total_l = id(total_l);
-          in.tank_kg = id(tank_kg);
+          in.tank_kg = (id(tank_kg_ms) != 0 && millis() - id(tank_kg_ms) < 30000) ? id(tank_kg) : NAN;
           int ws = (int) id(n_window_start).state, we = (int) id(n_window_end).state;
           auto t = id(rtc).now();
           if (ws == 0 && we >= 24) in.in_window = true;

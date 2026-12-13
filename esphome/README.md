@@ -4,7 +4,9 @@
 |---|---|
 | `irrigation.yaml` | Pump-room controller (Waveshare ESP32-S3-ETH-8DI-8RO). Farm build |
 | `irrigation-bench.yaml` | Same, with pressure checks off, for the bench before the analog module arrives. Never the farm build |
-| `irrigation_logic.h` | Run and safety rules, plain C++. Tested on the Mac by `tests/test_irrigation_logic.py` |
+| `irrigation_screen_link.yaml` | Controller side of the encrypted LAN link to the screen (package of `irrigation.yaml`) |
+| `irrigation-screen.yaml` | Pump-room screen (M5Stack Tough): pages, controls, the tank scale |
+| `irrigation_logic.h` | Run and safety rules, fault codes, screen command format. Plain C++, tested on the Mac by `tests/test_irrigation_logic.py` |
 | `tests/logic_test.cpp` | Those tests |
 
 ## Setup on the Mac
@@ -19,6 +21,8 @@ Commands run from `esphome/`:
 
 ```bash
 ~/.venvs/esphome/bin/esphome config irrigation.yaml     # validate only
+# If the first compile fails with "invalid peer certificate", run it with
+# UV_NATIVE_TLS=1 in front (the toolchain installer then uses the Mac's certificates).
 ~/.venvs/esphome/bin/esphome run irrigation-bench.yaml  # first flash over USB-C, later over the network
 ~/.venvs/esphome/bin/esphome logs irrigation-bench.yaml
 ```
@@ -83,6 +87,28 @@ with a push button.
 10. Check the analog module's address and baud rate with its manual if it
     doesn't answer (9600 8N1, address 1 expected). If it never answers, swap
     A and B.
+
+## The screen (M5Stack Tough)
+
+- Flash `irrigation-screen.yaml` over USB-C. It needs the farm Wi-Fi
+  (`wifi_ssid` / `wifi_password`) and the same `irrigation_packet_key` as the
+  controller; the two find each other by UDP broadcast on the LAN.
+- Pages, swiped left/right: Status, Water, Zones, Run, Fertigation, Power.
+  A fault opens a red page that stays until the fault is cleared from the
+  phone. "STOP (hold)" at the bottom right of every page stops everything
+  after a 2 s press. Back to Status after 60 s untouched.
+- Manual run: Run page, tap a zone, tap an amount, "Confirm run". The
+  controller applies all its rules; a refused run shows on the phone as
+  "last rejected command".
+- Scale calibration: read "Fertiliser tank raw" with the plate empty, then
+  with a known weight (e.g. 10 × 1 L water bottles = 10 kg); put the two raw
+  values and the weight into `scale_raw_empty`, `scale_raw_ref`,
+  `scale_ref_kg`; reflash. "Tare" zeroes the tank's own weight.
+- To check on the real device: the AXP192 power chip (external component
+  `makerwolf/esphome-axp192`, model M5TOUGH) lights the screen; the scale's
+  data/clock pins (swap `scale_dout` and `scale_clk` if it reads nothing).
+- Not built yet: backlight dimming (needs the AXP192 brightness control,
+  added once the power chip works).
 
 ## Open items
 

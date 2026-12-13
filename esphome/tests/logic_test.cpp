@@ -288,7 +288,26 @@ static void test_run_rejected_outside_auto() {
   CHECK(s.c.last_error() == "selector is not in AUTO");
 }
 
+static void test_fault_codes_and_screen_commands() {
+  Sim s;
+  s.flow_m3h = 0;
+  s.c.run(litres(500), s.in);
+  s.run_for(40000);
+  CHECK(s.c.fault_code() == F_NO_FLOW_START);
+  CHECK(std::string(fault_help(F_NO_FLOW_START)).size() > 0);
+  s.c.clear_fault();
+  CHECK(s.c.fault_code() == F_NONE);
+
+  ScreenCmd c = decode_cmd(encode_cmd(9876, OP_RUN, 4, 3));
+  CHECK(c.seq == 9876 && c.op == OP_RUN && c.zone == 4 && c.preset == 3);
+  c = decode_cmd(encode_cmd(12345, OP_STOP_ALL, 0, 0));
+  CHECK(c.seq == 2345 && c.op == OP_STOP_ALL);
+  CHECK(decode_cmd(NAN).op == OP_NONE);
+  CHECK(LITRE_PRESETS[2] == 2000);
+}
+
 int main() {
+  test_fault_codes_and_screen_commands();
   test_valve_before_pump_and_finish();
   test_three_zones_open_one_second_apart();
   test_max_zones_limits_group();

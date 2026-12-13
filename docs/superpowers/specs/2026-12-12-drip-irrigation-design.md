@@ -312,6 +312,25 @@ means it was pulled out; HA notifies.
   the spare Cat6). The scale's Weight unit goes on the irrigation board if
   two header pins are free (dosing then needs no Wi-Fi), otherwise on the
   Tough. No safety logic on the Tough.
+- **Tough screen pages (decided 2026-12-13):** Status (home; coloured state
+  band, active zones with litres done/owed, flow, P2), Water (P1, P2, filter
+  gap with an alert above 0.5 bar, flow, today's total), Zones (all 6:
+  valve, litres owed), Fertigation (tank weight, dose progress, tank low,
+  Tare), Power & health (3-phase, AUTO, pump running, trip, controller link,
+  HA connected, time), a Run page for manual runs, and a full-screen Fault
+  page that pops up on any fault. Built in `esphome/irrigation-screen.yaml`;
+  backlight dimming waits until the power chip is confirmed on the device. Swipe between pages; back to Status after 60 s idle; backlight dims
+  after 5 min, stays bright on a fault.
+- **Tough controls:** Stop all (press and hold 2 s), Tare, and run a zone by
+  hand (zone and litres). Runs started there pass through every board rule
+  like any other. **Faults cannot be cleared from the Tough:** that needs
+  the phone app, after reading the details and fixing the cause.
+- **Manual run on the Tough:** pick a zone (1–6), then a litres preset
+  (500 / 1,000 / 2,000 / 5,000 L), then confirm ("Run zone 3, 2,000 L?").
+  Shows "≈ N min" once the zone's expected flow is set. Each confirmed run
+  is queued on the board, which groups zones up to its zones-at-once limit.
+- **Tough language:** English (the caretaker reads English and Hindi; English
+  fits the 2" screen best and needs no extra font).
 
 ## 10. Pump room
 

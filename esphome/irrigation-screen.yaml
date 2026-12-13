@@ -1,0 +1,502 @@
+# Pump-room status screen: M5Stack Tough (ESP32, 2" 320x240 touch).
+# Design: irrigation spec §9. Talks to the controller (irrigation.yaml) over
+# encrypted UDP on the LAN, so it keeps working when Home Assistant is down.
+# Reads the fertiliser tank scale on Port A and sends the weight to the
+# controller. Holds no safety logic: every run it asks for passes through the
+# controller's rules, and it cannot clear faults.
+#
+# Hardware parts to confirm on the real device: the AXP192 power chip
+# (external component below) and the scale's data/clock pins.
+
+substitutions:
+  name: irrigation-screen
+  scale_dout: GPIO33        # Port A; swap with scale_clk if the scale reads nothing
+  scale_clk: GPIO32
+  scale_raw_empty: "0"      # calibration: raw reading with nothing on the plate
+  scale_raw_ref: "100000"   # raw reading with the reference weight
+  scale_ref_kg: "10.0"      # the reference weight in kg
+
+esphome:
+  name: ${name}
+  friendly_name: Irrigation screen
+  includes:
+    - irrigation_logic.h
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          // A fresh, random sequence start, sent once as "no command", so the
+          // controller never mistakes the first real press for an old one.
+          id(cmd_seq) = random_uint32() % 9000;
+          id(screen_cmd).publish_state(irr::encode_cmd(id(cmd_seq), irr::OP_NONE, 0, 0));
+
+esp32:
+  board: m5stack-core2
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+logger:
+
+api:
+  encryption:
+    key: !secret irrigation_screen_api_key
+
+ota:
+  - platform: esphome
+    password: !secret irrigation_screen_ota_password
+
+external_components:
+  - source: github://makerwolf/esphome-axp192
+    components: [axp192]
+
+i2c:
+  - id: bus_internal
+    sda: GPIO21
+    scl: GPIO22
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO38
+
+display:
+  - platform: ili9xxx
+    id: tough_display
+    model: ILI9342
+    cs_pin: GPIO5
+    dc_pin: GPIO15
+    invert_colors: true
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: chsc6x
+    id: tough_touch
+    i2c_id: bus_internal
+    interrupt_pin: GPIO39
+    display: tough_display
+
+globals:
+  - id: cmd_seq
+    type: int
+    initial_value: "0"
+  - id: sel_zone
+    type: int
+    initial_value: "0"
+  - id: sel_preset
+    type: int
+    initial_value: "0"
+  - id: tare_raw_kg
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: shown_fault
+    type: int
+    initial_value: "0"
+
+# From the controller.
+packet_transport:
+  - platform: udp
+    encryption: !secret irrigation_packet_key
+    rolling_code_enable: true
+    ping_pong_enable: true
+    update_interval: 2s
+    sensors:
+      - id: tank_net
+      - id: screen_cmd
+    providers:
+      - name: irrigation
+        encryption: !secret irrigation_packet_key
+
+udp:
+
+sensor:
+  - platform: axp192
+    model: M5TOUGH
+    address: 0x34
+    i2c_id: bus_internal
+    update_interval: 60s
+
+  - {platform: packet_transport, id: c_state, provider: irrigation, remote_id: s_state_code, internal: true}
+  - {platform: packet_transport, id: c_fault, provider: irrigation, remote_id: s_fault_code, internal: true}
+  - {platform: packet_transport, id: c_p1, provider: irrigation, remote_id: p1_bar, internal: true}
+  - {platform: packet_transport, id: c_p2, provider: irrigation, remote_id: p2_bar, internal: true}
+  - {platform: packet_transport, id: c_flow, provider: irrigation, remote_id: meter_flow, internal: true}
+  - {platform: packet_transport, id: c_total, provider: irrigation, remote_id: meter_total, internal: true}
+  - {platform: packet_transport, id: c_owed1, provider: irrigation, remote_id: owed_z1, internal: true}
+  - {platform: packet_transport, id: c_owed2, provider: irrigation, remote_id: owed_z2, internal: true}
+  - {platform: packet_transport, id: c_owed3, provider: irrigation, remote_id: owed_z3, internal: true}
+  - {platform: packet_transport, id: c_owed4, provider: irrigation, remote_id: owed_z4, internal: true}
+  - {platform: packet_transport, id: c_owed5, provider: irrigation, remote_id: owed_z5, internal: true}
+  - {platform: packet_transport, id: c_owed6, provider: irrigation, remote_id: owed_z6, internal: true}
+  - {platform: packet_transport, id: c_exp1, provider: irrigation, remote_id: exp_z1, internal: true}
+  - {platform: packet_transport, id: c_exp2, provider: irrigation, remote_id: exp_z2, internal: true}
+  - {platform: packet_transport, id: c_exp3, provider: irrigation, remote_id: exp_z3, internal: true}
+  - {platform: packet_transport, id: c_exp4, provider: irrigation, remote_id: exp_z4, internal: true}
+  - {platform: packet_transport, id: c_exp5, provider: irrigation, remote_id: exp_z5, internal: true}
+  - {platform: packet_transport, id: c_exp6, provider: irrigation, remote_id: exp_z6, internal: true}
+  - {platform: packet_transport, id: c_dose_target, provider: irrigation, remote_id: s_dose_target, internal: true}
+  - {platform: packet_transport, id: c_dose_start, provider: irrigation, remote_id: s_dose_start, internal: true}
+
+  # The scale (M5Stack Weight unit, HX711) on Port A.
+  - platform: hx711
+    id: tank_raw
+    name: Fertiliser tank raw
+    entity_category: diagnostic
+    dout_pin: ${scale_dout}
+    clk_pin: ${scale_clk}
+    gain: 128
+    update_interval: 1s
+    filters:
+      - median: {window_size: 5, send_every: 1}
+      - calibrate_linear:
+          - ${scale_raw_empty} -> 0
+          - ${scale_raw_ref} -> ${scale_ref_kg}
+    unit_of_measurement: kg
+  - platform: template
+    id: tank_net
+    name: Fertiliser tank weight
+    unit_of_measurement: kg
+    accuracy_decimals: 2
+    update_interval: 1s
+    lambda: |-
+      if (!id(tank_raw).has_state()) return NAN;
+      return id(tank_raw).state - id(tare_raw_kg);
+  - platform: template
+    id: screen_cmd
+    internal: true
+    update_interval: never
+
+binary_sensor:
+  - {platform: packet_transport, type: status, id: c_link, name: Controller link, provider: irrigation}
+  - {platform: packet_transport, id: c_grid, provider: irrigation, remote_id: di_grid_ok, internal: true}
+  - {platform: packet_transport, id: c_auto, provider: irrigation, remote_id: di_auto, internal: true}
+  - {platform: packet_transport, id: c_running, provider: irrigation, remote_id: di_pump_running, internal: true}
+  - {platform: packet_transport, id: c_tripped, provider: irrigation, remote_id: di_tripped, internal: true}
+  - {platform: packet_transport, id: c_tank_low, provider: irrigation, remote_id: di_tank_low, internal: true}
+  - {platform: packet_transport, id: c_pump, provider: irrigation, remote_id: bs_pump, internal: true}
+  - {platform: packet_transport, id: c_z1, provider: irrigation, remote_id: bs_z1, internal: true}
+  - {platform: packet_transport, id: c_z2, provider: irrigation, remote_id: bs_z2, internal: true}
+  - {platform: packet_transport, id: c_z3, provider: irrigation, remote_id: bs_z3, internal: true}
+  - {platform: packet_transport, id: c_z4, provider: irrigation, remote_id: bs_z4, internal: true}
+  - {platform: packet_transport, id: c_z5, provider: irrigation, remote_id: bs_z5, internal: true}
+  - {platform: packet_transport, id: c_z6, provider: irrigation, remote_id: bs_z6, internal: true}
+  - {platform: packet_transport, id: c_fert, provider: irrigation, remote_id: bs_fert, internal: true}
+  - {platform: packet_transport, id: c_ha, provider: irrigation, remote_id: bs_ha, internal: true}
+
+script:
+  - id: send_cmd
+    parameters:
+      op: int
+      zone: int
+      preset: int
+    then:
+      - lambda: |-
+          id(cmd_seq) = (id(cmd_seq) + 1) % 10000;
+          id(screen_cmd).publish_state(irr::encode_cmd(id(cmd_seq), op, zone, preset));
+  - id: show_run_summary
+    then:
+      - lvgl.label.update:
+          id: lbl_run_summary
+          text: !lambda |-
+            int z = id(sel_zone), p = id(sel_preset);
+            if (z == 0 || p == 0) return std::string("Pick a zone and an amount");
+            float litres = irr::LITRE_PRESETS[p - 1];
+            esphome::sensor::Sensor *exp[6] = {&id(c_exp1), &id(c_exp2), &id(c_exp3), &id(c_exp4), &id(c_exp5), &id(c_exp6)};
+            float f = exp[z - 1]->has_state() ? exp[z - 1]->state : 0;
+            std::string s = "Run zone " + std::to_string(z) + ", " + std::to_string((int) litres) + " L?";
+            if (f > 0) s += "  ~" + std::to_string((int) std::lround(litres / (f * 1000.0f / 60.0f))) + " min";
+            return s;
+
+lvgl:
+  displays: [tough_display]
+  touchscreens:
+    - touchscreen_id: tough_touch
+      long_press_time: 2000ms
+  buffer_size: 25%
+  style_definitions:
+    - id: big
+      text_font: montserrat_28
+    - id: mid
+      text_font: montserrat_18
+    - id: small
+      text_font: montserrat_14
+  on_idle:
+    timeout: 60s
+    then:
+      - if:
+          condition:
+            lambda: return id(shown_fault) == 0;
+          then:
+            - lvgl.page.show: page_status
+  top_layer:
+    widgets:
+      - button:
+          id: btn_stop
+          align: BOTTOM_RIGHT
+          width: 90
+          height: 36
+          bg_color: 0xB00020
+          widgets:
+            - label: {text: "STOP (hold)", align: CENTER, styles: small}
+          on_long_press:
+            - script.execute: {id: send_cmd, op: 1, zone: 0, preset: 0}
+            - lvgl.page.show: page_status
+      - label:
+          id: lbl_dots
+          align: BOTTOM_LEFT
+          x: 6
+          y: -10
+          styles: small
+          text: "Status"
+  pages:
+    - id: page_status
+      on_swipe_left: [lvgl.page.next, {lvgl.label.update: {id: lbl_dots, text: "Water"}}]
+      widgets:
+        - obj:
+            id: status_band
+            align: TOP_MID
+            width: 100%
+            height: 62
+            bg_color: 0x606060
+            border_width: 0
+            radius: 0
+            widgets:
+              - label: {id: lbl_state, align: CENTER, styles: big, text: "Waiting for controller"}
+        - label: {id: lbl_status_zones, x: 8, y: 72, styles: mid, text: ""}
+        - label: {id: lbl_status_flow, x: 8, y: 104, styles: mid, text: ""}
+        - label: {id: lbl_status_p2, x: 8, y: 134, styles: mid, text: ""}
+
+    - id: page_water
+      on_swipe_left: [lvgl.page.next, {lvgl.label.update: {id: lbl_dots, text: "Zones"}}]
+      on_swipe_right: [lvgl.page.previous, {lvgl.label.update: {id: lbl_dots, text: "Status"}}]
+      widgets:
+        - label: {x: 8, y: 6, styles: mid, text: "Water"}
+        - label: {id: lbl_water, x: 8, y: 36, styles: mid, text: ""}
+
+    - id: page_zones
+      on_swipe_left: [lvgl.page.next, {lvgl.label.update: {id: lbl_dots, text: "Run"}}]
+      on_swipe_right: [lvgl.page.previous, {lvgl.label.update: {id: lbl_dots, text: "Water"}}]
+      widgets:
+        - label: {x: 8, y: 6, styles: mid, text: "Zones"}
+        - label: {id: lbl_zones, x: 8, y: 34, styles: small, text: ""}
+
+    - id: page_run
+      on_swipe_left: [lvgl.page.next, {lvgl.label.update: {id: lbl_dots, text: "Fertigation"}}]
+      on_swipe_right: [lvgl.page.previous, {lvgl.label.update: {id: lbl_dots, text: "Zones"}}]
+      widgets:
+        - label: {x: 8, y: 4, styles: small, text: "Run a zone"}
+        - obj:
+            x: 4
+            y: 24
+            width: 312
+            height: 44
+            border_width: 0
+            pad_all: 2
+            layout: {type: FLEX, flex_flow: ROW, flex_align_main: SPACE_EVENLY}
+            widgets:
+              - button: {width: 46, height: 38, widgets: [{label: {text: "1", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 1;"}, script.execute: show_run_summary]}
+              - button: {width: 46, height: 38, widgets: [{label: {text: "2", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 2;"}, script.execute: show_run_summary]}
+              - button: {width: 46, height: 38, widgets: [{label: {text: "3", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 3;"}, script.execute: show_run_summary]}
+              - button: {width: 46, height: 38, widgets: [{label: {text: "4", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 4;"}, script.execute: show_run_summary]}
+              - button: {width: 46, height: 38, widgets: [{label: {text: "5", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 5;"}, script.execute: show_run_summary]}
+              - button: {width: 46, height: 38, widgets: [{label: {text: "6", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 6;"}, script.execute: show_run_summary]}
+        - obj:
+            x: 4
+            y: 72
+            width: 312
+            height: 44
+            border_width: 0
+            pad_all: 2
+            layout: {type: FLEX, flex_flow: ROW, flex_align_main: SPACE_EVENLY}
+            widgets:
+              - button: {width: 70, height: 38, widgets: [{label: {text: "500 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 1;"}, script.execute: show_run_summary]}
+              - button: {width: 70, height: 38, widgets: [{label: {text: "1000 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 2;"}, script.execute: show_run_summary]}
+              - button: {width: 70, height: 38, widgets: [{label: {text: "2000 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 3;"}, script.execute: show_run_summary]}
+              - button: {width: 70, height: 38, widgets: [{label: {text: "5000 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 4;"}, script.execute: show_run_summary]}
+        - label: {id: lbl_run_summary, x: 8, y: 124, styles: small, text: "Pick a zone and an amount"}
+        - button:
+            x: 8
+            y: 150
+            width: 120
+            height: 36
+            bg_color: 0x1B7F3A
+            widgets:
+              - label: {text: "Confirm run", align: CENTER, styles: small}
+            on_click:
+              - if:
+                  condition:
+                    lambda: return id(sel_zone) > 0 && id(sel_preset) > 0;
+                  then:
+                    - script.execute: {id: send_cmd, op: 2, zone: !lambda "return id(sel_zone);", preset: !lambda "return id(sel_preset);"}
+                    - lambda: |-
+                        id(sel_zone) = 0;
+                        id(sel_preset) = 0;
+                    - script.execute: show_run_summary
+                    - lvgl.page.show: page_status
+                    - lvgl.label.update: {id: lbl_dots, text: "Status"}
+
+    - id: page_fert
+      on_swipe_left: [lvgl.page.next, {lvgl.label.update: {id: lbl_dots, text: "Power"}}]
+      on_swipe_right: [lvgl.page.previous, {lvgl.label.update: {id: lbl_dots, text: "Run"}}]
+      widgets:
+        - label: {x: 8, y: 6, styles: mid, text: "Fertigation"}
+        - label: {id: lbl_fert, x: 8, y: 36, styles: mid, text: ""}
+        - button:
+            x: 8
+            y: 150
+            width: 90
+            height: 36
+            widgets:
+              - label: {text: "Tare", align: CENTER}
+            on_click:
+              - lambda: |-
+                  if (id(tank_raw).has_state()) id(tare_raw_kg) = id(tank_raw).state;
+
+    - id: page_power
+      on_swipe_left: [lvgl.page.next, {lvgl.label.update: {id: lbl_dots, text: "Status"}}]
+      on_swipe_right: [lvgl.page.previous, {lvgl.label.update: {id: lbl_dots, text: "Fertigation"}}]
+      widgets:
+        - label: {x: 8, y: 6, styles: mid, text: "Power and health"}
+        - label: {id: lbl_power, x: 8, y: 36, styles: small, text: ""}
+
+    # Shown on any fault; swiping doesn't leave it. Cleared only from the phone.
+    - id: page_fault
+      skip: true
+      bg_color: 0xB00020
+      widgets:
+        - label: {x: 8, y: 8, styles: big, text_color: 0xFFFFFF, text: "FAULT"}
+        - label: {id: lbl_fault, x: 8, y: 50, width: 304, long_mode: WRAP, styles: mid, text_color: 0xFFFFFF, text: ""}
+        - label: {id: lbl_fault_help, x: 8, y: 120, width: 304, long_mode: WRAP, styles: small, text_color: 0xFFFFFF, text: ""}
+        - label: {x: 8, y: 170, width: 210, long_mode: WRAP, styles: small, text_color: 0xFFFFFF, text: "Clear it from the phone app after fixing"}
+
+interval:
+  - interval: 1s
+    then:
+      # Fault page pops up on any fault and leaves when it is cleared.
+      - if:
+          condition:
+            lambda: |-
+              int f = id(c_fault).has_state() ? (int) id(c_fault).state : 0;
+              return f != id(shown_fault) && f != 0;
+          then:
+            - lvgl.label.update:
+                id: lbl_fault
+                text: !lambda "return std::string(irr::fault_text((int) id(c_fault).state));"
+            - lvgl.label.update:
+                id: lbl_fault_help
+                text: !lambda "return std::string(irr::fault_help((int) id(c_fault).state));"
+            - lvgl.page.show: page_fault
+      - if:
+          condition:
+            lambda: |-
+              int f = id(c_fault).has_state() ? (int) id(c_fault).state : 0;
+              return f != id(shown_fault) && f == 0;
+          then:
+            - lvgl.page.show: page_status
+            - lvgl.label.update: {id: lbl_dots, text: "Status"}
+      - lambda: |-
+          id(shown_fault) = id(c_fault).has_state() ? (int) id(c_fault).state : 0;
+      - lvgl.label.update:
+          id: lbl_state
+          text: !lambda |-
+            if (!id(c_link).state || !id(c_state).has_state()) return std::string("No link to controller");
+            return std::string(irr::state_name((irr::State) (int) id(c_state).state));
+      - lvgl.obj.update:
+          id: status_band
+          bg_color: !lambda |-
+            if (!id(c_link).state || !id(c_state).has_state()) return lv_color_hex(0x606060);
+            if (id(shown_fault) != 0) return lv_color_hex(0xB00020);
+            switch ((irr::State) (int) id(c_state).state) {
+              case irr::State::RUNNING:
+              case irr::State::PRESTART:
+              case irr::State::OPENING: return lv_color_hex(0x1B7F3A);
+              case irr::State::WAIT_GRID: return lv_color_hex(0xC77700);
+              default: return lv_color_hex(0x606060);
+            }
+      - lvgl.label.update:
+          id: lbl_status_zones
+          text: !lambda |-
+            esphome::binary_sensor::BinarySensor *z[6] = {&id(c_z1), &id(c_z2), &id(c_z3), &id(c_z4), &id(c_z5), &id(c_z6)};
+            esphome::sensor::Sensor *o[6] = {&id(c_owed1), &id(c_owed2), &id(c_owed3), &id(c_owed4), &id(c_owed5), &id(c_owed6)};
+            std::string s;
+            for (int i = 0; i < 6; i++) {
+              if (!z[i]->state) continue;
+              if (!s.empty()) s += "  ";
+              s += "Z" + std::to_string(i + 1) + ": " + std::to_string((int) (o[i]->has_state() ? o[i]->state : 0)) + " L left";
+            }
+            return s.empty() ? std::string("No zone open") : s;
+      - lvgl.label.update:
+          id: lbl_status_flow
+          text: !lambda |-
+            char b[40];
+            snprintf(b, sizeof(b), "Flow  %.1f m3/h", id(c_flow).has_state() ? id(c_flow).state : 0.0f);
+            return std::string(b);
+      - lvgl.label.update:
+          id: lbl_status_p2
+          text: !lambda |-
+            char b[40];
+            if (!id(c_p2).has_state() || std::isnan(id(c_p2).state)) return std::string("Pressure  --");
+            snprintf(b, sizeof(b), "Pressure  %.2f bar", id(c_p2).state);
+            return std::string(b);
+      - lvgl.label.update:
+          id: lbl_water
+          text: !lambda |-
+            float p1 = id(c_p1).has_state() ? id(c_p1).state : NAN, p2 = id(c_p2).has_state() ? id(c_p2).state : NAN;
+            char b[200];
+            float gap = p1 - p2;
+            snprintf(b, sizeof(b), "Before filter  %.2f bar\nAfter filter   %.2f bar\nFilter gap     %.2f bar%s\nFlow           %.1f m3/h\nTotal          %.1f m3",
+                     p1, p2, gap, (!std::isnan(gap) && gap > 0.5f) ? "  CLEAN" : "",
+                     id(c_flow).has_state() ? id(c_flow).state : 0.0f, id(c_total).has_state() ? id(c_total).state : 0.0f);
+            return std::string(b);
+      - lvgl.label.update:
+          id: lbl_zones
+          text: !lambda |-
+            esphome::binary_sensor::BinarySensor *z[6] = {&id(c_z1), &id(c_z2), &id(c_z3), &id(c_z4), &id(c_z5), &id(c_z6)};
+            esphome::sensor::Sensor *o[6] = {&id(c_owed1), &id(c_owed2), &id(c_owed3), &id(c_owed4), &id(c_owed5), &id(c_owed6)};
+            std::string s;
+            for (int i = 0; i < 6; i++) {
+              s += "Zone " + std::to_string(i + 1) + (z[i]->state ? "  OPEN   " : "  closed ");
+              s += std::to_string((int) (o[i]->has_state() ? o[i]->state : 0)) + " L owed\n";
+            }
+            return s;
+      - lvgl.label.update:
+          id: lbl_fert
+          text: !lambda |-
+            char b[160];
+            float w = id(tank_net).has_state() ? id(tank_net).state : NAN;
+            float tgt = id(c_dose_target).has_state() ? id(c_dose_target).state : NAN;
+            float st = id(c_dose_start).has_state() ? id(c_dose_start).state : NAN;
+            std::string dose = "No dose running";
+            if (!std::isnan(tgt)) {
+              char d[60];
+              if (!std::isnan(st) && !std::isnan(w)) snprintf(d, sizeof(d), "Dose  %.1f / %.1f kg", st - w, tgt);
+              else snprintf(d, sizeof(d), "Dose running, target %.1f kg", tgt);
+              dose = d;
+            }
+            snprintf(b, sizeof(b), "Tank  %.1f kg\n%s%s", w, dose.c_str(), id(c_tank_low).state ? "\nTANK LOW" : "");
+            return std::string(b);
+      - lvgl.label.update:
+          id: lbl_power
+          text: !lambda |-
+            auto yn = [](bool v) { return v ? "yes" : "NO"; };
+            char b[220];
+            auto t = id(sntp_time).now();
+            char tm[12] = "--:--";
+            if (t.is_valid()) snprintf(tm, sizeof(tm), "%02d:%02d", t.hour, t.minute);
+            snprintf(b, sizeof(b), "3-phase OK        %s\nSelector in AUTO  %s\nPump running      %s\nOverload/E-STOP   %s\nController link   %s\nHome Assistant    %s\nTime              %s",
+                     yn(id(c_grid).state), yn(id(c_auto).state), id(c_running).state ? "yes" : "no",
+                     id(c_tripped).state ? "TRIPPED" : "ok", id(c_link).state ? "ok" : "LOST",
+                     id(c_ha).state ? "connected" : "not seen", tm);
+            return std::string(b);
+
+time:
+  - platform: sntp
+    id: sntp_time

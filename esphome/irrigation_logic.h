@@ -30,6 +30,82 @@ inline const char *state_name(State s) {
   return "?";
 }
 
+// Fault codes, shared with the pump-room screen (numbers travel over the LAN).
+enum Fault : uint8_t {
+  F_NONE = 0,
+  F_NOT_AUTO,
+  F_TRIPPED,
+  F_RS485,
+  F_P1,
+  F_P2,
+  F_OVERPRESSURE,
+  F_BURST,
+  F_PUMP_NOT_RUNNING,
+  F_PUMP_UNCOMMANDED,
+  F_NO_FLOW_START,
+  F_NO_FLOW_RUNNING,
+  F_COUNT
+};
+
+inline const char *fault_text(int f) {
+  switch (f) {
+    case F_NONE: return "";
+    case F_NOT_AUTO: return "selector left AUTO during a run";
+    case F_TRIPPED: return "overload or E-STOP tripped";
+    case F_RS485: return "no reply from the analog module (RS485)";
+    case F_P1: return "pressure sensor P1 fault (wire or sensor)";
+    case F_P2: return "pressure sensor P2 fault (wire or sensor)";
+    case F_OVERPRESSURE: return "overpressure on P2";
+    case F_BURST: return "burst: high flow with low pressure";
+    case F_PUMP_NOT_RUNNING: return "pump commanded but not running";
+    case F_PUMP_UNCOMMANDED: return "pump running without command";
+    case F_NO_FLOW_START: return "no flow after pump start";
+    case F_NO_FLOW_RUNNING: return "no flow while running";
+  }
+  return "unknown fault";
+}
+
+// Short "what to check" line for the screen; the phone has the detail.
+inline const char *fault_help(int f) {
+  switch (f) {
+    case F_NOT_AUTO: return "Selector was moved. Put it back to AUTO.";
+    case F_TRIPPED: return "Check E-STOP and the overload relay.";
+    case F_RS485: return "Check the analog module power and A/B wires.";
+    case F_P1:
+    case F_P2: return "Check the pressure sensor cable.";
+    case F_OVERPRESSURE: return "Check zone valves open, lines not blocked.";
+    case F_BURST: return "Walk the zone: look for a burst pipe.";
+    case F_PUMP_NOT_RUNNING: return "Check kill switch, contactor, starter.";
+    case F_PUMP_UNCOMMANDED: return "Pump runs on its own: check the starter.";
+    case F_NO_FLOW_START:
+    case F_NO_FLOW_RUNNING: return "Check valves, borewell water, meter cable.";
+  }
+  return "";
+}
+
+// Manual runs from the screen use these presets (litres).
+constexpr std::array<float, 4> LITRE_PRESETS = {500, 1000, 2000, 5000};
+
+// A screen command travels as one number: seq*1000 + op*100 + zone*10 + preset.
+// seq (0..9999) changes on every press so repeats still register.
+enum ScreenOp : uint8_t { OP_NONE = 0, OP_STOP_ALL = 1, OP_RUN = 2 };
+struct ScreenCmd {
+  int seq = 0, op = OP_NONE, zone = 0, preset = 0;
+};
+inline float encode_cmd(int seq, int op, int zone, int preset) {
+  return static_cast<float>((seq % 10000) * 1000 + op * 100 + zone * 10 + preset);
+}
+inline ScreenCmd decode_cmd(float v) {
+  ScreenCmd c;
+  if (std::isnan(v) || v < 0) return c;
+  long n = std::lround(v);
+  c.seq = static_cast<int>(n / 1000);
+  c.op = static_cast<int>((n / 100) % 10);
+  c.zone = static_cast<int>((n / 10) % 10);
+  c.preset = static_cast<int>(n % 10);
+  return c;
+}
+
 struct Settings {
   bool pressure_checks = true;  // false only on the bench, before the analog module is fitted
   int max_zones = 1;            // zones open at once, 1..3
@@ -122,7 +198,7 @@ class Controller {
     dose_on_ = false;
   }
 
-  void clear_fault() { fault_.clear(); }
+  void clear_fault() { fault_.clear(); fault_code_ = F_NONE; }
 
   Outputs step(const Inputs &in) {
     const uint32_t now = in.now_ms;
@@ -229,9 +305,12 @@ class Controller {
 
   State state() const { return state_; }
   const std::string &fault() const { return fault_; }
+  int fault_code() const { return fault_code_; }
   const std::string &last_error() const { return error_; }
   const std::array<float, NZ> &owed() const { return owed_; }
   bool dosing() const { return dose_on_; }
+  float dose_target_kg() const { return dose_on_ ? dose_kg_ : NAN; }
+  float dose_start_kg() const { return dose_on_ ? dose_start_kg_ : NAN; }
   std::string take_events() {
     std::string all;
     for (auto &e : events_) { if (!all.empty()) all += "; "; all += e; }
@@ -258,6 +337,7 @@ class Controller {
   uint32_t dose_until_ = 0;
   int fallback_day_ = -1;
   bool paused_ = false;
+  int fault_code_ = F_NONE;
 
   bool reject(const std::string &why) { error_ = why; return false; }
   void event(const std::string &e) { events_.push_back(e); }
@@ -300,9 +380,11 @@ class Controller {
     // STOPPING closes the valves after the delay, then goes to WAIT_GRID.
   }
 
-  void trip(const std::string &why, uint32_t now) {
+  void trip(Fault code, uint32_t now) {
     if (!fault_.empty()) return;
-    fault_ = why;
+    fault_code_ = code;
+    fault_ = fault_text(code);
+    const std::string why = fault_;
     for (auto &o : owed_) o = 0;
     event("FAULT: " + why);
     begin_stop(now);
@@ -338,30 +420,30 @@ class Controller {
   bool start_check(const Inputs &in) {
     float exp = expected_flow();
     bool flow_ok = exp > 0 ? in.flow_m3h >= s.start_min_frac * exp : in.last_pulse_ms - pump_on_at_ < 0x80000000u;
-    if (!flow_ok) { trip("no flow after pump start", in.now_ms); return false; }
+    if (!flow_ok) { trip(F_NO_FLOW_START, in.now_ms); return false; }
     return true;
   }
 
   void check_faults(const Inputs &in) {
     const uint32_t now = in.now_ms;
-    if (!in.auto_sel) return trip("selector left AUTO during a run", now);
-    if (in.tripped) return trip("overload or E-STOP tripped", now);
+    if (!in.auto_sel) return trip(F_NOT_AUTO, now);
+    if (in.tripped) return trip(F_TRIPPED, now);
 
     if (s.pressure_checks) {
-      if (now - in.last_ai_ms > s.rs485_timeout_ms) return trip("no reply from the analog module (RS485)", now);
-      if (!loop_ok(in.p1_ua)) return trip("pressure sensor P1 fault (wire or sensor)", now);
-      if (!loop_ok(in.p2_ua)) return trip("pressure sensor P2 fault (wire or sensor)", now);
+      if (now - in.last_ai_ms > s.rs485_timeout_ms) return trip(F_RS485, now);
+      if (!loop_ok(in.p1_ua)) return trip(F_P1, now);
+      if (!loop_ok(in.p2_ua)) return trip(F_P2, now);
       float p2 = ua_to_bar(in.p2_ua);
       if (pump_ && p2 > s.p_max_bar) {
         if (over_since_ == 0) over_since_ = now ? now : 1;
-        if (now - over_since_ >= s.overpressure_ms) return trip("overpressure on P2", now);
+        if (now - over_since_ >= s.overpressure_ms) return trip(F_OVERPRESSURE, now);
       } else {
         over_since_ = 0;
       }
       float exp = expected_flow();
       if (state_ == State::RUNNING && exp > 0 && in.flow_m3h > s.burst_factor * exp && p2 < s.p2_low_bar) {
         if (burst_since_ == 0) burst_since_ = now ? now : 1;
-        if (now - burst_since_ >= s.burst_ms) return trip("burst: high flow with low pressure", now);
+        if (now - burst_since_ >= s.burst_ms) return trip(F_BURST, now);
       } else {
         burst_since_ = 0;
       }
@@ -370,7 +452,7 @@ class Controller {
     if (pump_ != in.pump_running) {
       if (fb_since_ == 0) fb_since_ = now ? now : 1;
       if (now - fb_since_ >= s.feedback_ms)
-        return trip(pump_ ? "pump commanded but not running" : "pump running without command", now);
+        return trip(pump_ ? F_PUMP_NOT_RUNNING : F_PUMP_UNCOMMANDED, now);
     } else {
       fb_since_ = 0;
     }
@@ -378,7 +460,7 @@ class Controller {
     if (state_ == State::RUNNING) {
       uint32_t since = in.last_pulse_ms;
       if (pump_on_at_ - since < 0x80000000u) since = pump_on_at_;  // no pulse yet since start
-      if (now - since > s.no_flow_ms) return trip("no flow while running", now);
+      if (now - since > s.no_flow_ms) return trip(F_NO_FLOW_RUNNING, now);
     }
   }
 };

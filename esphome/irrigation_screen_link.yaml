@@ -1,0 +1,105 @@
+# Controller side of the link to the pump-room screen (irrigation-screen.yaml).
+# Encrypted UDP on the LAN, so the screen works without Home Assistant.
+# Out: status numbers and states. In: the scale weight and screen commands.
+
+udp:
+
+packet_transport:
+  - platform: udp
+    encryption: !secret irrigation_packet_key
+    rolling_code_enable: true
+    ping_pong_enable: true
+    update_interval: 2s
+    sensors:
+      - id: s_state_code
+      - id: s_fault_code
+      - id: p1_bar
+      - id: p2_bar
+      - id: meter_flow
+      - id: meter_total
+      - id: owed_z1
+      - id: owed_z2
+      - id: owed_z3
+      - id: owed_z4
+      - id: owed_z5
+      - id: owed_z6
+      - id: exp_z1
+      - id: exp_z2
+      - id: exp_z3
+      - id: exp_z4
+      - id: exp_z5
+      - id: exp_z6
+      - id: s_dose_target
+      - id: s_dose_start
+    binary_sensors:
+      - id: di_grid_ok
+      - id: di_auto
+      - id: di_pump_running
+      - id: di_tripped
+      - id: di_tank_low
+      - id: bs_pump
+      - id: bs_z1
+      - id: bs_z2
+      - id: bs_z3
+      - id: bs_z4
+      - id: bs_z5
+      - id: bs_z6
+      - id: bs_fert
+      - id: bs_ha
+    providers:
+      - name: irrigation-screen
+        encryption: !secret irrigation_packet_key
+
+globals:
+  - id: screen_last_seq
+    type: int
+    initial_value: "-1"
+
+sensor:
+  - {platform: template, id: s_state_code, internal: true, update_interval: 1s, lambda: "return (float) id(ctl).state();"}
+  - {platform: template, id: s_fault_code, internal: true, update_interval: 1s, lambda: "return (float) id(ctl).fault_code();"}
+  - {platform: template, id: s_dose_target, internal: true, update_interval: 2s, lambda: "return id(ctl).dose_target_kg();"}
+  - {platform: template, id: s_dose_start, internal: true, update_interval: 2s, lambda: "return id(ctl).dose_start_kg();"}
+  - {platform: template, id: exp_z1, internal: true, update_interval: 30s, lambda: "return id(n_flow_z1).state;"}
+  - {platform: template, id: exp_z2, internal: true, update_interval: 30s, lambda: "return id(n_flow_z2).state;"}
+  - {platform: template, id: exp_z3, internal: true, update_interval: 30s, lambda: "return id(n_flow_z3).state;"}
+  - {platform: template, id: exp_z4, internal: true, update_interval: 30s, lambda: "return id(n_flow_z4).state;"}
+  - {platform: template, id: exp_z5, internal: true, update_interval: 30s, lambda: "return id(n_flow_z5).state;"}
+  - {platform: template, id: exp_z6, internal: true, update_interval: 30s, lambda: "return id(n_flow_z6).state;"}
+
+  # From the screen.
+  - platform: packet_transport
+    id: rx_tank_net
+    provider: irrigation-screen
+    remote_id: tank_net
+    internal: true
+    on_value:
+      - lambda: |-
+          id(tank_kg) = x;
+          id(tank_kg_ms) = millis();
+  - platform: packet_transport
+    id: rx_screen_cmd
+    provider: irrigation-screen
+    remote_id: screen_cmd
+    internal: true
+    on_value:
+      - lambda: |-
+          irr::ScreenCmd c = irr::decode_cmd(x);
+          // The first value after a reboot only sets the baseline, so a
+          // command pressed before the reboot never runs twice.
+          if (id(screen_last_seq) < 0 || c.seq == id(screen_last_seq)) { id(screen_last_seq) = c.seq; return; }
+          id(screen_last_seq) = c.seq;
+          if (c.op == irr::OP_STOP_ALL) {
+            id(ctl).stop_all(id(last_in));
+          } else if (c.op == irr::OP_RUN && c.zone >= 1 && c.zone <= irr::NZ && c.preset >= 1 &&
+                     c.preset <= (int) irr::LITRE_PRESETS.size()) {
+            std::array<float, irr::NZ> l{};
+            l[c.zone - 1] = irr::LITRE_PRESETS[c.preset - 1];
+            if (!id(ctl).run(l, id(last_in))) id(t_last_error).publish_state(id(ctl).last_error());
+          }
+
+binary_sensor:
+  - platform: template
+    id: bs_ha
+    internal: true
+    lambda: return millis() - id(ha_seen_ms) < 60000;
