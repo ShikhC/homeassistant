@@ -61,8 +61,10 @@ web username and password from `secrets.yaml`.
   window, fallback litres, expected flow per zone, auto-resume block,
   fallback on/off.
 
-HA automations trigger on `Irrigation last event` (each event is numbered,
-so repeats still change state).
+HA automations trigger on `sensor.irrigation_last_event` (each event is
+numbered, so repeats still change state). Entity ids follow the device name
+`irrigation` plus each entity's name, e.g. `sensor.irrigation_state`; the HA
+package `config/packages/irrigation.yaml` relies on them.
 
 ## Bench test, step by step
 

@@ -1,0 +1,477 @@
+# Drip irrigation: Home Assistant's part (irrigation spec §7).
+# The pump-room controller (esphome/irrigation.yaml, device "irrigation")
+# owns every safety rule. This package decides what and when: the daily
+# water per zone, the rain skip, soil feedback, fertigation, notifications.
+#
+# Entity ids below come from the ESPHome device "irrigation" and must match
+# its entity names; tests/test_irrigation_package.py checks that.
+
+input_boolean:
+  irrigation_schedule:
+    name: Irrigation daily schedule
+    icon: mdi:calendar-clock
+  irrigation_skipped_today:
+    name: Irrigation skipped today for rain
+    icon: mdi:weather-pouring
+
+input_datetime:
+  irrigation_start_time:
+    name: Irrigation start time
+    has_date: false
+    has_time: true
+
+input_number:
+  # Daily litres per zone at the May peak; the season factor scales it down.
+  # Set after commissioning (a first guess for 1 acre of vegetables in May
+  # is roughly 15,000-20,000 L).
+  irrigation_z1_peak_litres:
+    name: Zone 1 litres per day at May peak
+    min: 0
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+  irrigation_z2_peak_litres:
+    name: Zone 2 litres per day at May peak
+    min: 0
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+  irrigation_z3_peak_litres:
+    name: Zone 3 litres per day at May peak
+    min: 0
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+  irrigation_z4_peak_litres:
+    name: Zone 4 litres per day at May peak
+    min: 0
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+  irrigation_z5_peak_litres:
+    name: Zone 5 litres per day at May peak
+    min: 0
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+  irrigation_z6_peak_litres:
+    name: Zone 6 litres per day at May peak
+    min: 0
+    max: 50000
+    step: 100
+    unit_of_measurement: L
+    mode: box
+
+  # Owner only (keep off the caretaker dashboard). 0 switches soil feedback off.
+  irrigation_auto_adjust_pct:
+    name: Irrigation auto-adjust cap
+    min: 0
+    max: 50
+    step: 5
+    unit_of_measurement: "%"
+    mode: box
+  irrigation_soil_adjust_pct:
+    name: Irrigation soil adjustment now
+    min: -50
+    max: 50
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  irrigation_soil_low_pct:
+    name: Soil moisture low limit
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  irrigation_soil_high_pct:
+    name: Soil moisture high limit
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  irrigation_rain_skip_mm:
+    name: Skip watering if rain forecast at least
+    min: 0
+    max: 50
+    step: 1
+    unit_of_measurement: mm
+    mode: box
+  irrigation_preflush_min:
+    name: Clean water before a fertiliser dose
+    min: 0
+    max: 60
+    step: 1
+    unit_of_measurement: min
+    mode: box
+
+input_text:
+  irrigation_weather_entity:
+    name: Weather entity for the rain skip
+    max: 64
+  irrigation_soil_entity:
+    name: Indicator-zone soil moisture entity
+    max: 64
+
+utility_meter:
+  irrigation_water_today:
+    name: Irrigation water today
+    source: sensor.irrigation_water_total
+    cycle: daily
+  irrigation_water_month:
+    name: Irrigation water this month
+    source: sensor.irrigation_water_total
+    cycle: monthly
+
+template:
+  - sensor:
+      # Monthly evaporation near Moradabad (land report, 1981-2010), as a
+      # fraction of May, the peak month.
+      - name: Irrigation season factor
+        unique_id: irrigation_season_factor
+        state: >-
+          {% set evap = [72, 95, 152, 196, 222, 200, 158, 147, 140, 128, 88, 70] %}
+          {{ (evap[now().month - 1] / 222) | round(2) }}
+      - name: Irrigation daily target
+        unique_id: irrigation_daily_target
+        unit_of_measurement: L
+        state: >-
+          {% set f = states('sensor.irrigation_season_factor') | float(0) %}
+          {% set adj = 1 + states('input_number.irrigation_soil_adjust_pct') | float(0) / 100 %}
+          {% set ns = namespace(total=0) %}
+          {% for z in range(1, 7) %}
+            {% set ns.total = ns.total + (states('input_number.irrigation_z' ~ z ~ '_peak_litres') | float(0) * f * adj) | round(0) %}
+          {% endfor %}
+          {{ ns.total | int }}
+        attributes:
+          litres: >-
+            {% set f = states('sensor.irrigation_season_factor') | float(0) %}
+            {% set adj = 1 + states('input_number.irrigation_soil_adjust_pct') | float(0) / 100 %}
+            {% set ns = namespace(l=[]) %}
+            {% for z in range(1, 7) %}
+              {% set ns.l = ns.l + [(states('input_number.irrigation_z' ~ z ~ '_peak_litres') | float(0) * f * adj) | round(0) | int] %}
+            {% endfor %}
+            {{ ns.l }}
+      - name: Irrigation filter gap
+        unique_id: irrigation_filter_gap
+        unit_of_measurement: bar
+        state: >-
+          {% set p1 = states('sensor.irrigation_pressure_before_filter') %}
+          {% set p2 = states('sensor.irrigation_pressure_after_filter') %}
+          {{ (p1 | float - p2 | float) | round(2) if is_number(p1) and is_number(p2) else none }}
+  - binary_sensor:
+      - name: Irrigation filter needs cleaning
+        unique_id: irrigation_filter_dirty
+        device_class: problem
+        delay_on: "00:10:00"
+        state: >-
+          {{ states('sensor.irrigation_filter_gap') | float(0) > 0.5
+             and states('sensor.irrigation_water_flow') | float(0) > 1 }}
+
+script:
+  irrigation_stop_all:
+    alias: Irrigation stop all
+    icon: mdi:stop-circle
+    sequence:
+      - action: esphome.irrigation_stop_all
+
+  irrigation_clear_fault:
+    alias: Irrigation clear fault (owner)
+    icon: mdi:alert-remove
+    sequence:
+      - action: esphome.irrigation_clear_fault
+
+  irrigation_run_zone:
+    alias: Irrigation run a zone
+    icon: mdi:water
+    fields:
+      zone:
+        description: Zone 1-6
+        required: true
+        selector: {number: {min: 1, max: 6, mode: box}}
+      litres:
+        description: Litres to deliver
+        required: true
+        selector: {number: {min: 100, max: 50000, step: 100, mode: box}}
+    sequence:
+      - action: esphome.irrigation_run_zone
+        data:
+          zone: "{{ zone | int }}"
+          litres: "{{ litres | float }}"
+
+  # Runs a zone, waits for clean water first, then doses. The controller
+  # stops the dose at the weight target or the time cap, and closes the
+  # fertigation valve whenever the zone stops.
+  irrigation_fertigate:
+    alias: Irrigation fertigate a zone
+    icon: mdi:flask
+    mode: single
+    fields:
+      zone:
+        description: Zone 1-6
+        required: true
+        selector: {number: {min: 1, max: 6, mode: box}}
+      litres:
+        description: Water for the whole run (clean before, dose, clean after)
+        required: true
+        selector: {number: {min: 500, max: 50000, step: 100, mode: box}}
+      kg:
+        description: Fertiliser to dose, kg of stock solution
+        required: true
+        selector: {number: {min: 0.1, max: 50, step: 0.1, mode: box}}
+      max_minutes:
+        description: Time cap for the dose
+        required: true
+        selector: {number: {min: 1, max: 120, mode: box}}
+    sequence:
+      - action: esphome.irrigation_run_zone
+        data:
+          zone: "{{ zone | int }}"
+          litres: "{{ litres | float }}"
+      - wait_template: "{{ is_state('sensor.irrigation_state', 'running') }}"
+        timeout: "00:10:00"
+      - if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - action: notify.security_phones
+            data:
+              title: Irrigation
+              message: "Fertigation for zone {{ zone }} cancelled: the zone never started."
+          - stop: Zone did not start
+      - delay:
+          minutes: "{{ states('input_number.irrigation_preflush_min') | int(10) }}"
+      - condition: state
+        entity_id: sensor.irrigation_state
+        state: running
+      - action: esphome.irrigation_dose
+        data:
+          kg: "{{ kg | float }}"
+          max_s: "{{ (max_minutes | int) * 60 }}"
+
+automation:
+  - id: irrigation_daily_run
+    alias: Irrigation daily run
+    triggers:
+      - trigger: time
+        at: input_datetime.irrigation_start_time
+    conditions:
+      - condition: state
+        entity_id: input_boolean.irrigation_schedule
+        state: "on"
+    actions:
+      - variables:
+          wx: "{{ states('input_text.irrigation_weather_entity') or 'weather.forecast_home' }}"
+      - action: weather.get_forecasts
+        target:
+          entity_id: "{{ wx }}"
+        data:
+          type: daily
+        response_variable: fc
+        continue_on_error: true
+      - variables:
+          rain_mm: >-
+            {{ (fc[wx].forecast[0].precipitation | float(0)) if fc is defined and fc is mapping and wx in fc else 0 }}
+          targets: "{{ state_attr('sensor.irrigation_daily_target', 'litres') or [0, 0, 0, 0, 0, 0] }}"
+          # Water still owed from earlier (a power cut) counts toward today,
+          # so a missed day is never doubled.
+          request: >-
+            {% set ns = namespace(l=[]) %}
+            {% for z in range(1, 7) %}
+              {% set owed = states('sensor.irrigation_zone_' ~ z ~ '_water_owed') | float(0) %}
+              {% set ns.l = ns.l + [[(targets[z - 1] | float(0)) - owed, 0] | max | round(0)] %}
+            {% endfor %}
+            {{ ns.l }}
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ states('input_number.irrigation_rain_skip_mm') | float(0) > 0
+                     and rain_mm | float(0) >= states('input_number.irrigation_rain_skip_mm') | float(0) }}
+            sequence:
+              - action: input_boolean.turn_on
+                target: {entity_id: input_boolean.irrigation_skipped_today}
+              - action: notify.security_phones
+                data:
+                  title: Irrigation
+                  message: "Skipped today: {{ rain_mm }} mm of rain forecast."
+          - conditions:
+              - condition: template
+                value_template: "{{ request | sum > 0 }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target: {entity_id: input_boolean.irrigation_skipped_today}
+              - action: esphome.irrigation_run_zones
+                data:
+                  litres: "{{ request }}"
+              - action: notify.security_phones
+                data:
+                  title: Irrigation
+                  message: >-
+                    Today's run queued: {{ request | sum | int }} L
+                    (season {{ states('sensor.irrigation_season_factor') }},
+                    soil {{ states('input_number.irrigation_soil_adjust_pct') | int }} %).
+
+  # Keep the controller's own fallback (used only if HA is gone 24 h) near
+  # today's water: the average zone target, a little lower to be safe.
+  - id: irrigation_set_fallback
+    alias: Irrigation set controller fallback volume
+    triggers:
+      - trigger: time
+        at: "00:05:00"
+    actions:
+      - variables:
+          targets: "{{ state_attr('sensor.irrigation_daily_target', 'litres') or [] }}"
+          nonzero: "{{ targets | select('>', 0) | list }}"
+      - condition: template
+        value_template: "{{ nonzero | count > 0 }}"
+      - action: number.set_value
+        target:
+          entity_id: number.irrigation_fallback_litres_per_zone
+        data:
+          value: "{{ ((nonzero | sum / nonzero | count) * 0.8 / 100) | round(0) * 100 }}"
+
+  # Soil feedback: once a day, nudge every zone's water by 5 % toward the
+  # indicator zone's moisture band, within the owner's cap.
+  - id: irrigation_soil_feedback
+    alias: Irrigation soil feedback
+    triggers:
+      - trigger: time
+        at: "21:00:00"
+    actions:
+      - variables:
+          soil: "{{ states(states('input_text.irrigation_soil_entity') or 'sensor.soil_indicator_moisture') }}"
+          cap: "{{ states('input_number.irrigation_auto_adjust_pct') | float(0) }}"
+          now_adj: "{{ states('input_number.irrigation_soil_adjust_pct') | float(0) }}"
+          low: "{{ states('input_number.irrigation_soil_low_pct') | float(0) }}"
+          high: "{{ states('input_number.irrigation_soil_high_pct') | float(100) }}"
+      - condition: template
+        value_template: "{{ is_number(soil) and cap > 0 and low < high }}"
+      - variables:
+          step: "{{ 5 if soil | float < low else (-5 if soil | float > high else 0) }}"
+          new_adj: "{{ [[now_adj + step, cap] | min, -cap] | max }}"
+      - condition: template
+        value_template: "{{ new_adj != now_adj }}"
+      - action: input_number.set_value
+        target: {entity_id: input_number.irrigation_soil_adjust_pct}
+        data:
+          value: "{{ new_adj }}"
+
+  # Lowering the cap pulls the current adjustment inside it at once.
+  - id: irrigation_cap_changed
+    alias: Irrigation keep soil adjustment inside the cap
+    triggers:
+      - trigger: state
+        entity_id: input_number.irrigation_auto_adjust_pct
+    actions:
+      - variables:
+          cap: "{{ states('input_number.irrigation_auto_adjust_pct') | float(0) }}"
+          now_adj: "{{ states('input_number.irrigation_soil_adjust_pct') | float(0) }}"
+      - action: input_number.set_value
+        target: {entity_id: input_number.irrigation_soil_adjust_pct}
+        data:
+          value: "{{ [[now_adj, cap] | min, -cap] | max }}"
+
+  - id: irrigation_event_notify
+    alias: Irrigation event notifications
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.irrigation_last_event
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.state not in ['unknown', 'unavailable', ''] }}"
+    actions:
+      - variables:
+          text: "{{ trigger.to_state.state.split(' ', 1)[1] if ' ' in trigger.to_state.state else trigger.to_state.state }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ 'FAULT' in text }}"
+            sequence:
+              - action: notify.security_phones
+                data:
+                  title: Irrigation FAULT
+                  message: "{{ text }}. Fix the cause, then clear the fault in the app."
+                  data:
+                    priority: high
+                    ttl: 0
+                    channel: alarm_stream
+                    push:
+                      interruption-level: critical
+        default:
+          - action: notify.security_phones
+            data:
+              title: Irrigation
+              message: "{{ text }}"
+
+  - id: irrigation_rejected_notify
+    alias: Irrigation rejected command
+    triggers:
+      - trigger: state
+        entity_id: sensor.irrigation_last_rejected_command
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.state not in ['unknown', 'unavailable', ''] }}"
+    actions:
+      - action: notify.security_phones
+        data:
+          title: Irrigation
+          message: "Command refused: {{ trigger.to_state.state }}"
+
+  - id: irrigation_filter_notify
+    alias: Irrigation filter needs cleaning
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.irrigation_filter_needs_cleaning
+        to: "on"
+    actions:
+      - action: notify.security_phones
+        data:
+          title: Irrigation
+          message: >-
+            Filter gap {{ states('sensor.irrigation_filter_gap') }} bar: clean the disc filter.
+
+  - id: irrigation_probe_disturbed
+    alias: Irrigation soil probe disturbed
+    triggers:
+      - trigger: template
+        value_template: >-
+          {% set s = states(states('input_text.irrigation_soil_entity') or 'sensor.soil_indicator_moisture') %}
+          {{ is_number(s) and s | float < 3 }}
+        for: "00:10:00"
+    actions:
+      - action: notify.security_phones
+        data:
+          title: Irrigation
+          message: "The indicator-zone soil probe reads almost dry: it may have been pulled out."
+
+  - id: irrigation_daily_summary
+    alias: Irrigation daily summary
+    triggers:
+      - trigger: time
+        at: "20:30:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.irrigation_schedule
+        state: "on"
+    actions:
+      - variables:
+          owed: >-
+            {% set ns = namespace(t=0) %}
+            {% for z in range(1, 7) %}{% set ns.t = ns.t + states('sensor.irrigation_zone_' ~ z ~ '_water_owed') | float(0) %}{% endfor %}
+            {{ ns.t | round(0) | int }}
+      - action: notify.security_phones
+        data:
+          title: Irrigation today
+          message: >-
+            {{ (states('sensor.irrigation_water_today') | float(0)) | round(1) }} m³ delivered{{ ', skipped for rain' if is_state('input_boolean.irrigation_skipped_today', 'on') else '' }}.
+            Still owed {{ owed }} L. Soil adjustment {{ states('input_number.irrigation_soil_adjust_pct') | int }} %,
+            season factor {{ states('sensor.irrigation_season_factor') }}.
+            {{ 'Filter needs cleaning.' if is_state('binary_sensor.irrigation_filter_needs_cleaning', 'on') else '' }}

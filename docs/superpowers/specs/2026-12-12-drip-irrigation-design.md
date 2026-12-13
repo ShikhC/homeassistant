@@ -278,8 +278,28 @@ the allowed window, with every rule above. HA takes over when it returns.
   caretaker can see status, run a zone by hand and stop everything, but not
   change schedules, doses or safety settings (security spec §3).
 
-Package `config/packages/irrigation.yaml` is written in the irrigation
-phase; entity names are fixed then.
+Package `config/packages/irrigation.yaml` (tested by
+`tests/test_irrigation_package.py` against the controller's entity names):
+
+- Daily target per zone = May-peak litres (one helper per zone) × season
+  factor (monthly evaporation from the land report, May = 1.0) × (1 + soil
+  adjustment). At the start time it asks the controller for the target
+  minus any water still owed, so a missed day is never doubled; a rain
+  forecast at or above the skip threshold skips the day.
+- Soil feedback at 21:00: ±5 % a day toward the moisture band, inside the
+  owner's cap. Fallback litres on the controller set nightly to 80 % of the
+  average zone target.
+- Scripts: run a zone, fertigate a zone (run, clean water first, then dose),
+  stop all, clear fault (owner only, never automatic).
+- Notifications: every controller event (faults as critical), refused
+  commands, filter gap above 0.5 bar for 10 min, probe disturbed, and a
+  20:30 summary.
+
+First-time settings after installing (helpers start at their minimum):
+start time (e.g. 05:30), schedule on, May-peak litres per zone, cap 20 %,
+moisture band (from the first weeks of MS01 readings), rain skip 10 mm,
+clean water before a dose 10 min, the weather entity (Met.no's default is
+`weather.forecast_home`) and the MS01 moisture entity.
 
 ## 8. Sensing
 
