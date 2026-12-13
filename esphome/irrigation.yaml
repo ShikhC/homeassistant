@@ -23,7 +23,7 @@ esphome:
     then:
       - lambda: |-
           id(ha_seen_ms) = millis();
-          id(ctl).s.pressure_checks = ${pressure_checks};
+          irr::controller().s.pressure_checks = ${pressure_checks};
 
 packages:
   screen_link: !include irrigation_screen_link.yaml
@@ -72,7 +72,7 @@ api:
         - lambda: |-
             std::array<float, irr::NZ> l{};
             for (size_t i = 0; i < litres.size() && i < l.size(); i++) l[i] = litres[i];
-            if (!id(ctl).run(l, id(last_in))) id(t_last_error).publish_state(id(ctl).last_error());
+            if (!irr::controller().run(l, irr::last_inputs())) id(t_last_error).publish_state(irr::controller().last_error());
     - action: run_zone
       variables:
         zone: int
@@ -82,13 +82,13 @@ api:
             if (zone < 1 || zone > irr::NZ) { id(t_last_error).publish_state("zone must be 1-6"); return; }
             std::array<float, irr::NZ> l{};
             l[zone - 1] = litres;
-            if (!id(ctl).run(l, id(last_in))) id(t_last_error).publish_state(id(ctl).last_error());
+            if (!irr::controller().run(l, irr::last_inputs())) id(t_last_error).publish_state(irr::controller().last_error());
     - action: stop_all
       then:
-        - lambda: id(ctl).stop_all(id(last_in));
+        - lambda: irr::controller().stop_all(irr::last_inputs());
     - action: clear_fault
       then:
-        - lambda: id(ctl).clear_fault();
+        - lambda: irr::controller().clear_fault();
     # kg: target, used when the scale is wired to this board (scale_on_board.yaml);
     # otherwise HA watches its own scale and calls stop_dose. max_s: time cap.
     - action: dose
@@ -97,17 +97,13 @@ api:
         max_s: int
       then:
         - lambda: |-
-            if (max_s <= 0 || !id(ctl).dose(kg, (uint32_t) max_s, id(last_in)))
-              id(t_last_error).publish_state(id(ctl).last_error());
+            if (max_s <= 0 || !irr::controller().dose(kg, (uint32_t) max_s, irr::last_inputs()))
+              id(t_last_error).publish_state(irr::controller().last_error());
     - action: stop_dose
       then:
-        - lambda: id(ctl).stop_dose();
+        - lambda: irr::controller().stop_dose();
 
 globals:
-  - id: ctl
-    type: irr::Controller
-  - id: last_in
-    type: irr::Inputs
   - id: ha_seen_ms
     type: uint32_t
     initial_value: "0"
@@ -183,12 +179,12 @@ button:
     name: Stop all
     icon: mdi:stop-circle
     on_press:
-      - lambda: id(ctl).stop_all(id(last_in));
+      - lambda: irr::controller().stop_all(irr::last_inputs());
   - platform: template
     name: Clear fault
     icon: mdi:alert-remove
     on_press:
-      - lambda: id(ctl).clear_fault();
+      - lambda: irr::controller().clear_fault();
 
 # Digital inputs: isolated, dry contacts to DGND.
 binary_sensor:
@@ -315,12 +311,12 @@ sensor:
             id(total_l) = x * ${litres_per_pulse};
             id(last_pulse_ms) = millis();
 
-  - {platform: template, id: owed_z1, name: Zone 1 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[0];"}
-  - {platform: template, id: owed_z2, name: Zone 2 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[1];"}
-  - {platform: template, id: owed_z3, name: Zone 3 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[2];"}
-  - {platform: template, id: owed_z4, name: Zone 4 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[3];"}
-  - {platform: template, id: owed_z5, name: Zone 5 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[4];"}
-  - {platform: template, id: owed_z6, name: Zone 6 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return id(ctl).owed()[5];"}
+  - {platform: template, id: owed_z1, name: Zone 1 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[0];"}
+  - {platform: template, id: owed_z2, name: Zone 2 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[1];"}
+  - {platform: template, id: owed_z3, name: Zone 3 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[2];"}
+  - {platform: template, id: owed_z4, name: Zone 4 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[3];"}
+  - {platform: template, id: owed_z5, name: Zone 5 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[4];"}
+  - {platform: template, id: owed_z6, name: Zone 6 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[5];"}
 
 # Settings, stored on the board. Owner/admin only: keep them off the
 # caretaker's dashboard.
@@ -351,7 +347,7 @@ interval:
   - interval: 200ms
     then:
       - lambda: |-
-          auto &c = id(ctl);
+          auto &c = irr::controller();
           c.s.max_zones = (int) id(n_max_zones).state;
           c.s.p_max_bar = id(n_p_max).state;
           c.s.p2_low_bar = id(n_p2_low).state;
@@ -381,17 +377,17 @@ interval:
           else if (!t.is_valid()) in.in_window = false;
           else if (ws < we) in.in_window = t.hour >= ws && t.hour < we;
           else in.in_window = t.hour >= ws || t.hour < we;
-          id(last_in) = in;
+          irr::last_inputs() = in;
 
           auto out = c.step(in);
           auto set = [](esphome::switch_::Switch *sw, bool on) {
             if (sw->state != on) { if (on) sw->turn_on(); else sw->turn_off(); }
           };
-          set(&id(r_pump), out.pump);
-          esphome::switch_::Switch *zones[irr::NZ] = {&id(r_zone1), &id(r_zone2), &id(r_zone3),
-                                                      &id(r_zone4), &id(r_zone5), &id(r_zone6)};
+          set(id(r_pump), out.pump);
+          esphome::switch_::Switch *zones[irr::NZ] = {id(r_zone1), id(r_zone2), id(r_zone3),
+                                                      id(r_zone4), id(r_zone5), id(r_zone6)};
           for (int i = 0; i < irr::NZ; i++) set(zones[i], out.zone[i]);
-          set(&id(r_fert), out.fert);
+          set(id(r_fert), out.fert);
 
           std::string st = irr::state_name(c.state());
           if (id(t_state).state != st) id(t_state).publish_state(st);
@@ -413,4 +409,4 @@ interval:
           int day = t.is_valid() ? t.year * 400 + t.day_of_year : -1;
           std::array<float, irr::NZ> l{};
           l.fill(id(n_fallback_l).state);
-          id(ctl).maybe_fallback(id(last_in), id(ha_seen_ms), day, l, id(sw_fallback).state && id(n_fallback_l).state > 0);
+          irr::controller().maybe_fallback(irr::last_inputs(), id(ha_seen_ms), day, l, id(sw_fallback).state && id(n_fallback_l).state > 0);

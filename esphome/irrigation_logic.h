@@ -465,4 +465,16 @@ class Controller {
   }
 };
 
+// The one controller and its latest inputs, for the ESPHome glue. Kept here
+// rather than as ESPHome globals because ESPHome declares globals before it
+// includes this header.
+inline Controller &controller() {
+  static Controller c;
+  return c;
+}
+inline Inputs &last_inputs() {
+  static Inputs in;
+  return in;
+}
+
 }  // namespace irr

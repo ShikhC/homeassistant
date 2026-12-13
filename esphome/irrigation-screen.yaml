@@ -209,7 +209,7 @@ script:
             int z = id(sel_zone), p = id(sel_preset);
             if (z == 0 || p == 0) return std::string("Pick a zone and an amount");
             float litres = irr::LITRE_PRESETS[p - 1];
-            esphome::sensor::Sensor *exp[6] = {&id(c_exp1), &id(c_exp2), &id(c_exp3), &id(c_exp4), &id(c_exp5), &id(c_exp6)};
+            esphome::sensor::Sensor *exp[6] = {id(c_exp1), id(c_exp2), id(c_exp3), id(c_exp4), id(c_exp5), id(c_exp6)};
             float f = exp[z - 1]->has_state() ? exp[z - 1]->state : 0;
             std::string s = "Run zone " + std::to_string(z) + ", " + std::to_string((int) litres) + " L?";
             if (f > 0) s += "  ~" + std::to_string((int) std::lround(litres / (f * 1000.0f / 60.0f))) + " min";
@@ -424,8 +424,8 @@ interval:
       - lvgl.label.update:
           id: lbl_status_zones
           text: !lambda |-
-            esphome::binary_sensor::BinarySensor *z[6] = {&id(c_z1), &id(c_z2), &id(c_z3), &id(c_z4), &id(c_z5), &id(c_z6)};
-            esphome::sensor::Sensor *o[6] = {&id(c_owed1), &id(c_owed2), &id(c_owed3), &id(c_owed4), &id(c_owed5), &id(c_owed6)};
+            esphome::binary_sensor::BinarySensor *z[6] = {id(c_z1), id(c_z2), id(c_z3), id(c_z4), id(c_z5), id(c_z6)};
+            esphome::sensor::Sensor *o[6] = {id(c_owed1), id(c_owed2), id(c_owed3), id(c_owed4), id(c_owed5), id(c_owed6)};
             std::string s;
             for (int i = 0; i < 6; i++) {
               if (!z[i]->state) continue;
@@ -459,8 +459,8 @@ interval:
       - lvgl.label.update:
           id: lbl_zones
           text: !lambda |-
-            esphome::binary_sensor::BinarySensor *z[6] = {&id(c_z1), &id(c_z2), &id(c_z3), &id(c_z4), &id(c_z5), &id(c_z6)};
-            esphome::sensor::Sensor *o[6] = {&id(c_owed1), &id(c_owed2), &id(c_owed3), &id(c_owed4), &id(c_owed5), &id(c_owed6)};
+            esphome::binary_sensor::BinarySensor *z[6] = {id(c_z1), id(c_z2), id(c_z3), id(c_z4), id(c_z5), id(c_z6)};
+            esphome::sensor::Sensor *o[6] = {id(c_owed1), id(c_owed2), id(c_owed3), id(c_owed4), id(c_owed5), id(c_owed6)};
             std::string s;
             for (int i = 0; i < 6; i++) {
               s += "Zone " + std::to_string(i + 1) + (z[i]->state ? "  OPEN   " : "  closed ");

@@ -56,10 +56,10 @@ globals:
     initial_value: "-1"
 
 sensor:
-  - {platform: template, id: s_state_code, internal: true, update_interval: 1s, lambda: "return (float) id(ctl).state();"}
-  - {platform: template, id: s_fault_code, internal: true, update_interval: 1s, lambda: "return (float) id(ctl).fault_code();"}
-  - {platform: template, id: s_dose_target, internal: true, update_interval: 2s, lambda: "return id(ctl).dose_target_kg();"}
-  - {platform: template, id: s_dose_start, internal: true, update_interval: 2s, lambda: "return id(ctl).dose_start_kg();"}
+  - {platform: template, id: s_state_code, internal: true, update_interval: 1s, lambda: "return (float) irr::controller().state();"}
+  - {platform: template, id: s_fault_code, internal: true, update_interval: 1s, lambda: "return (float) irr::controller().fault_code();"}
+  - {platform: template, id: s_dose_target, internal: true, update_interval: 2s, lambda: "return irr::controller().dose_target_kg();"}
+  - {platform: template, id: s_dose_start, internal: true, update_interval: 2s, lambda: "return irr::controller().dose_start_kg();"}
   - {platform: template, id: exp_z1, internal: true, update_interval: 30s, lambda: "return id(n_flow_z1).state;"}
   - {platform: template, id: exp_z2, internal: true, update_interval: 30s, lambda: "return id(n_flow_z2).state;"}
   - {platform: template, id: exp_z3, internal: true, update_interval: 30s, lambda: "return id(n_flow_z3).state;"}
@@ -90,12 +90,12 @@ sensor:
           if (id(screen_last_seq) < 0 || c.seq == id(screen_last_seq)) { id(screen_last_seq) = c.seq; return; }
           id(screen_last_seq) = c.seq;
           if (c.op == irr::OP_STOP_ALL) {
-            id(ctl).stop_all(id(last_in));
+            irr::controller().stop_all(irr::last_inputs());
           } else if (c.op == irr::OP_RUN && c.zone >= 1 && c.zone <= irr::NZ && c.preset >= 1 &&
                      c.preset <= (int) irr::LITRE_PRESETS.size()) {
             std::array<float, irr::NZ> l{};
             l[c.zone - 1] = irr::LITRE_PRESETS[c.preset - 1];
-            if (!id(ctl).run(l, id(last_in))) id(t_last_error).publish_state(id(ctl).last_error());
+            if (!irr::controller().run(l, irr::last_inputs())) id(t_last_error).publish_state(irr::controller().last_error());
           }
 
 binary_sensor:
