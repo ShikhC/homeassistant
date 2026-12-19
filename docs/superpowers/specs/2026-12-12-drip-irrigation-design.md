@@ -466,7 +466,7 @@ means it was pulled out; HA notifies.
 
 230 V (from the inverter circuit) → RCBO/MCB → surge protector → 24 V DC
 PSU (Mean Well HDR-60-24 class) for the controller, the analog module and
-both sensor loops. A separate 24 V AC transformer, 40 VA (Hager ST314 class), feeds the solenoids: up to 2 zones (4 solenoids) plus the fertigation valve held open, with switch-on staggered per zone. Check the coil rating: 5 coils held plus 2 switching on must stay under 40 VA (about 5.5 VA held and 10 VA inrush each is fine); otherwise fit a 60 VA transformer. DIN
+both sensor loops. A separate 24 V AC transformer, 40 VA (Hager ST314 class), feeds the solenoids: up to 2 zones (4 solenoids) plus the fertigation valve held open, with switch-on staggered per zone. Coil budget: the worst moment is 3 coils held while one zone's 2 coils switch on; all 5 held is the steady load. INOVATO 24 V AC coils are quoted at about 3 VA held and up to 6 VA at switch-on (2-way coil: 0.125 A held, 0.25 A inrush; figures from a seller summary, not a datasheet), so about 21 VA worst case and 15 VA steady, about half of 40 VA. Read the label on the coils bought and measure one with a clamp meter at commissioning; a 60 VA transformer is needed only if a coil draws more than about 6 VA held or 10 VA at switch-on. DIN
 terminals, ferrules on every stranded end, IP65 glands, labelled wires.
 Shielded sensor cables earthed at the panel end only.
 
@@ -523,7 +523,7 @@ Quantities: `docs/shopping-list.md`.
 - Pump-test results → flow at drip pressure (two zones need about
   44 m³/h), design flow, zone baselines (§3.3).
 - Jain's 12-valve drawing and hydraulic check (§3.4).
-- The solenoid coil's VA rating (§10.1) and 1½" or 2" valves.
+- Confirm the solenoid coil's VA on the label or with a clamp meter (§10.1; quoted figures fit 40 VA), and 1½" or 2" valves.
 - Jain's revised bill, checked line by line (§3.4).
 - Relief-valve and overpressure set points with Jain.
 - Confirm the SenseCAP M2 gateway accepts the IN865 plan.

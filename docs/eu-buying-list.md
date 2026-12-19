@@ -2,7 +2,7 @@
 
 Everything bought in the Netherlands/EU, so it can be set up and
 bench-tested before February (`docs/india-trip-plan.md`). Everything else on
-`docs/shopping-list.md` is bought in India. Status as of 2026-12-13.
+`docs/shopping-list.md` is bought in India. Status as of 2026-12-19.
 
 ## Bought
 
@@ -36,7 +36,11 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 
 | Item | Qty | Where |
 |---|---:|---|
-| Wire marker clips 0–9 | 1 set | Amazon.nl, search "wire marker clips 0-9" or "kabelmarkeringen 0-9" |
+| Wire marker clips 0–9 | 1 set | Amazon.nl, search "wire marker clips 0-9" or "kabelmarkeringen 0-9". Valve wires use two digits, zone then half: 21 = Z2a, 22 = Z2b |
+| Waveshare **Modbus RTU Relay (D)**, 8 relays + 8 inputs, 7–36 V DC, DIN rail (SKU 26517) | 1 | Drives the 6 b valves for subzone control (spec §5.4); 2 relays spare. [Waveshare](https://www.waveshare.com/modbus-rtu-relay-d.htm) $34.99 or [RobotShop NL](https://eu.robotshop.com/nl/products/waveshare-industrial-modbus-rtu-8-ch-relay-module-w-digital-input-rs485-interface) €38.49 (on demand). Must be the **(D)**. Set address 2 and turn off input-to-relay linkage before adding it to the line |
+| USB-to-RS485 converter (Waveshare industrial, FT232RL) | 1 | Sets the relay module's address from a laptop. [Tinytronics](https://www.tinytronics.nl/nl/communicatie-en-signalen/serieel/rs-485/waveshare-industriële-bi-directionele-usb-naar-rs485-converter-ft232rl) €12. The FT232 adapters already bought are TTL, not RS485 |
+| WAGO **2002-1201** terminal blocks | +10 | Own terminal for each b solenoid, plus spares. [RS NL](https://nl.rs-online.com/web/p/din-rail-terminal-blocks/5076535) pack of 10, or [Elektramat](https://www.elektramat.nl/wago-rijgklem-1-etage-2-draads-veerklemaansluiting-2-5mm-grijs-2002-1201/) |
+| WAGO **2002-402** 2-way jumpers | +10 | Link a and b terminals while both share one relay; pull to split. [RS](https://uk.rs-online.com/web/p/din-rail-terminal-accessories/5076591) pack of 10 (same stock no. on nl.rs-online.com) |
 
 ## Check at home
 
@@ -47,7 +51,6 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 
 | Item | Note |
 |---|---|
-| Waveshare **Modbus RTU 8-Ch Relay Module (D)**, or 16-ch | Flush valves, spares, phase 2. Address 2; turn off input-to-relay linkage |
 | Samsung Galaxy Tab A9+, 11" (€285, [Coolblue](https://www.coolblue.nl/en/product/940715/samsung-galaxy-tab-a9-plus-11-inches-64gb-wifi-gray.html)) | House status screen; compare with Indian prices first |
 
 ## Already owned before this list: pack these
