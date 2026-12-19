@@ -26,7 +26,7 @@ adopts the devices on arrival.
       transmitter port size. Tell Jain up to 3 zones may run together:
       hydrocyclone, disc filter, meter and manifold must be sized for the
       largest allowed flow, once the pump test shows what that is.
-- [ ] Choose and order the 7 solenoids (6 zone + 1 fertigation) and the
+- [ ] Choose and order the 13 solenoids (12 zone + 1 fertigation) and the
       water meter in India, delivered to the farm before Jain plumbs the
       head unit.
 - [ ] Send the pump-test numbers so the TBD values in the irrigation spec

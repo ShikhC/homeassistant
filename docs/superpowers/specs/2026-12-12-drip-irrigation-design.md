@@ -9,7 +9,7 @@ revised bill (§3.4) are pending; every value marked **TBD** waits on them.
 
 ## 1. Purpose
 
-Automate drip irrigation and fertigation on 6 acres from Home Assistant,
+Automate drip irrigation and fertigation on the fixed 2.40 ha (about 6 acre) parcel from Home Assistant,
 with every protection for pump and pipes enforced on a wired controller in
 the pump room, not over the network.
 
@@ -33,8 +33,8 @@ pumping (provisions only, §4), phase 2 automation beyond spare capacity.
 | Item | Value |
 |---|---|
 | Land | 10 acres near Moradabad, UP. Loam, pH 7.1, slope about 1.6° (open-data land report, 18 Nov 2026) |
-| Phase 1 drip | 6 acres (2.40 ha), vegetables |
-| Phase 2 | about 4 acres south of the pump room, later |
+| Drip parcel | Fixed 2.40 ha, south-west of a straight line 82.5 m in from the north-east edge; vegetables. Layout §3.0 |
+| Rest of the land | About 4.2 acres north-east of the line, farmed by a tenant; no drip there |
 | Climate | 1,155 mm rain, 84 % June–September; 9 dry months; May peak about 7 mm/day evaporation; 20 days a year above 40 °C |
 | Pump 1 | 7.5 hp 3-phase submersible, set at 160–180 ft. Drives the drip |
 | Pump 2 | 2 hp submersible, set at 260 ft, 3–4 m³/h estimated. House, garden and tank; never the drip |
@@ -44,62 +44,125 @@ pumping (provisions only, §4), phase 2 automation beyond spare capacity.
 
 ## 3. Hydraulics (Jain Irrigation, under subsidy)
 
+### 3.0 Plot and zone layout (agreed 2026-12-14)
+
+Drawing: `docs/land-layout.svg`. Boundary measured by the owner on Google
+Maps (clockwise from the north corner): north-east edge 212.35 m, south-east
+edge 230.61 m (forest side), south-west edge 94.09 m + 45.08 m notch +
+102.60 m, north-west edge 146.06 m, north-corner notch 22.67 m + 32.54 m;
+about 10.13 acres (the lengths miss closing by about 14 m, so peg corners on
+site). Gate on the north-east edge 112.19 m from the north corner.
+
+- **Drip parcel:** fixed 2.40 ha, everything south-west of a straight line
+  parallel to the north-east edge, 82.5 m in from it. A tenant farms the
+  rest, so the parcel is used in full: nothing squeezed, nothing left over.
+- **House and control room:** about 25 × 25 m (610 m²), just north-east of
+  the parcel line, south-east of the road, about 80 m in from the gate.
+- **Road:** 4 m, straight from the gate past the house to the notch corner,
+  about 181 m in, where the south-west edge turns in. It ends there in an
+  8 × 8 m hammerhead turning area, widened into Z4, for turning a tractor
+  and trolley. Past the corner the boundary leaves under 1 m, so the far 46 m
+  of the east zones is reached along their row ends. The first 82.5 m
+  crosses the tenant's land (330 m², right of way). Inside the parcel it
+  takes 425 m² (about 1.8%); 755 m² in all. The mainline and the zone
+  feeders run along it.
+- **Zones:** six of 0.3928 ha (0.97 acre) each, the whole parcel except the
+  road.
+- **Phase 2:** only if the tenant's land later joins the drip. The capped
+  manifold stubs, the empty conduit and the spare relay module stay as cheap
+  provisions for that.
+
+| Zone | Shape | Position |
+|---|---|---|
+| Z1 | Two strips of about 97 × 20 m, one either side of the road: Z1a (south-east) and Z1b (north-west), each on its own valve | Along the parcel line, next to the control room |
+| Z3, Z5 | Rectangles of about 98–100 × 40 m | North-west of the road |
+| Z2, Z4, Z6 | Rectangles of about 97 × 41 m; Z4 has the turning area cut from its road side | South-east of the road |
+
+The road splits the parcel 0.98 ha / 1.38 ha, which is why Z1 takes both
+sides.
+
+**Zones and valves (agreed 2026-12-19):** the six zones stay the unit for
+tenants, schedules and billing. Each is split into two subzones of about
+0.20 ha with their own valve and their own 75 mm pipe from the manifold,
+12 valves in all: Z1a/Z1b are Z1's two strips; Z2–Z6 split at the middle
+of the zone into a road-side half (a) and a far half (b). Both subzones of
+a zone open together, so each pipe carries about 10.9 m³/h (about 0.75 m/s)
+instead of 21.8 m³/h. This answers Jain's concern that a 75 mm pipe can't
+take a whole zone at 2 LPH. The rejected alternatives were 6 valves on
+75 mm (1.5 m/s, about 0.45 bar lost to the farthest zone) and 6 valves on
+90 mm.
+
+**Rows and pipes (Jain's layout method):** rows run NE–SW, parallel to the
+road, at 1.2 m; laterals about 41 m, all one way from a submain on the zone
+edge. Submains run perpendicular to the road, two zones per trench where
+they meet, so the field has four trenches, the fewest this layout allows:
+
+| Trench | Pipes | Note |
+|---|---|---|
+| Z1a / Z2 edge (south-east) | Z1a, Z2a, Z2b | Z2a stops at the middle of Z2 |
+| Z4 / Z6 edge (south-east) | Z4a, Z4b, Z6a, Z6b | 4 pipes on the road half, 2 beyond |
+| Z1b / Z3 edge (north-west) | Z1b, Z3a, Z3b | |
+| Z3 / Z5 edge (north-west) | Z5a, Z5b | |
+
+Feeders run beside the road; 5 pipes (Z1b, Z3a, Z3b, Z5a, Z5b) cross it
+once near the control room at 6 kg/cm², 0.9–1.2 m deep. In each trench the
+pipes lie in a fixed order (each zone's pipes on its own side, the a pipe
+outside), colour-taped every 10 m and drawn as a cross-section, so a drip
+line is never tapped into the wrong pipe. Headlands of 4–5 m at the parcel
+line and the far boundary.
+
 ### 3.1 Layout
 
 | Parameter | Value | Note |
 |---|---|---|
 | Crop spacing | 1.2 m rows × 0.30 m drippers | Chosen for the maximum subsidy |
-| Laterals | 16 mm inline, Class II | About 3,370 m per acre |
-| Zones | 6 × 1 acre | Each with its own 75 mm feeder from a central manifold in the pump room |
-| Drippers per zone | about 11,240 | |
-| Dripper flow | **TBD** (1, 1.6 or 2 LPH) | Decided from §3.3 |
-| Zones running at once | Up to **3**, plus fertigation (owner, 2026-12-13) | The hardware is sized for 3; the controller's limit is an admin setting (default 1), raised only as far as §3.3's flow allows |
+| Laterals | 16 mm inline, Class II, not pressure-compensating | About 3,270 m per zone, in runs of about 41 m |
+| Zones | 6 × 0.393 ha (0.97 acre), each 2 subzones, see §3.0 | 12 valves, each with its own 75 mm pipe from a central manifold in the control room; about 1,700 m of 75 mm |
+| Drippers per zone | about 10,900 | 0.393 ha at 1.2 × 0.30 m |
+| Dripper flow | **2 LPH** (Jain's drawing, assumed 2026-12-19) | 5.56 mm/h |
+| Zones running at once | **2** (4 valves), plus fertigation | The controller's limit is an admin setting (default 1). A third zone would need about 65 m³/h, beyond the pump |
 
-Zone flow by dripper choice:
+At 2 LPH: a subzone takes about 10.9 m³/h, a zone 21.8 m³/h, two zones
+43.6 m³/h. Jain's engineer quotes 40–50 m³/h for the 7.5 hp; §3.3 must
+confirm it at drip pressure, not open discharge. Rounds: Z1 + Z6, Z2 + Z5,
+Z3 + Z4. Running fewer zones at once never hurts the crop: the same daily
+volume takes longer, which only matters when 3-phase supply hours are short.
 
-| Dripper | 1 zone | 2 zones | 3 zones |
-|---|---|---|---|
-| 1 LPH | 11.2 m³/h | 22.5 m³/h | 33.7 m³/h |
-| 1.6 LPH | 18.0 m³/h | 36.0 m³/h | 54.0 m³/h |
-| 2 LPH | 22.5 m³/h | 45.0 m³/h | 67.5 m³/h |
-
-Two zones at once needs 1 LPH drippers and at least 25 m³/h from the
-7.5 hp at drip pressure; three needs 1 LPH and about 35 m³/h. Running
-fewer zones at once never hurts the crop: the same daily volume takes
-longer, which only matters when 3-phase supply hours are short.
-
-**Sizing for up to 3 zones:** the hydrocyclone, disc filter, water meter and
-manifold must be sized for the largest flow actually allowed (3 zones only
-if §3.3 shows the pump can deliver it); otherwise filters pass sand or the
-meter runs out of range.
+**Sizing:** the 110 mm main (pumps to manifold, no 90 mm section), the
+hydrocyclone, disc filter, water meter and relief valve are sized for
+44–50 m³/h; otherwise filters pass sand or the meter runs out of range.
+Each 75 mm pipe carries only one subzone.
 
 ### 3.2 Head unit (in the pump-room extension)
 
 Order from the pump: non-return valve per pump, pressure-relief valve,
 hydrocyclone, pressure port P1, venturi injector branch, disc filter,
-pressure port P2, pulse water meter, manifold with 6 zone valves and capped
+pressure port P2, pulse water meter, manifold with 12 zone valves and capped
 stubs for phase 2.
 
-- **Hydrocyclone:** one, sized to the largest allowed flow (about 20–25 m³/h
-  for one zone; up to about 35 m³/h if 3 × 1 LPH zones run together), with
+- **Hydrocyclone:** one, sized for 44–50 m³/h (two zones at 2 LPH), with
   a sand chamber that drains to the extension floor. A hydrocyclone only
   separates sand inside its rated flow band, so Jain sizes it once §3.3 and
   the zones-at-once limit are known.
-- **Filter:** 120-mesh disc filter. The injector joins before it.
+- **Filter:** 120-mesh disc filter rated for 50 m³/h. The injector joins before it.
 - **Pressure relief:** set below the 4 kg/cm² rating of the 75 mm PVC
   (about 3.5 bar, Jain to confirm). The deep submersible can exceed the
   pipe rating against a closed valve.
-- **Zone valves (owner supplies, Jain plumbs in):** 6 × solenoid, 24 V AC,
+- **Zone valves (owner supplies, Jain plumbs in):** 12 × solenoid, 24 V AC,
   normally closed, manual-open screw, flow-control knob, rated 10 bar or
-  more. Sized to zone flow (likely 2", about 11–23 m³/h), not to the pipe.
-  Fitted with unions so a valve can be removed without cutting pipe. A
-  manual ball valve on each zone for servicing (Jain).
-- **Air/vacuum release valve** at the high point of each zone's submain.
-- **Flush valve** at the end of each submain (6).
+  more. Sized to subzone flow (about 11 m³/h, so 1½" is enough; 2" also
+  works), not to the pipe; one size for all 12. Local option: INOVATO 2"
+  T-type, BSPT, ₹3,080 + 18 % GST; ask for 1½". Fitted with unions so a
+  valve can be removed without cutting pipe, outlets labelled Z1a to Z6b.
+  A manual ball valve on each for servicing (Jain); closing one half's ball
+  valve also runs the other half alone by hand.
+- **Air/vacuum release valve** at the inlet of each submain (12).
+- **Flush valve** at the end of each submain (12), including where each a
+  submain stops at the middle of its zone.
 - **Venturi suction line:** ball valve and non-return valve (Jain), and the
   fertigation solenoid (24 V AC, NC, ¾–1", owner supplies) worked by the
   controller.
-- **Owner-supplied parts Jain plumbs in:** the 7 solenoids, both pressure
+- **Owner-supplied parts Jain plumbs in:** the 13 solenoids, both pressure
   transmitters (each behind an isolation ball valve and a snubber on a G1/4
   port), and the pulse water meter. Jain fits them with no electrical
   connection; the owner's electrician wires everything (§11).
@@ -128,13 +191,16 @@ The 2026-12-06 estimate (₹4.34 lakh with GST, farmer share ₹1.68 lakh at
 80 %) still showed 9 zones and no solenoids. The additions in §3.2 have
 been sent to Jain. Pending a revised bill:
 
-- 6 zone and 6 flush valves instead of 9 of each, and shorter 75 mm feeders.
-- One right-sized hydrocyclone and a disc filter instead of 2 × 50 m³/h
-  hydrocyclones and screens.
+- 12 zone valves (6 zones × 2 subzones, §3.0), with 12 ball, flush and air
+  valves, about 1,700 m of 75 mm, and a trench cross-section with the pipe
+  order. Hydraulic check at 2 LPH: discharge variation within 10 % per
+  subzone and the pump curve at about 44 m³/h.
+- One hydrocyclone and a disc filter for 44–50 m³/h instead of 2 × 50 m³/h
+  hydrocyclones and screens; 110 mm instead of the 6 m of 90 mm.
 - Non-return valves, relief valve, per-zone air/vacuum valves, pressure
   ports, a meter slot, union-ended solenoid positions on the manifold,
   phase 2 stubs.
-- Dripper flow stated.
+- Dripper flow stated (2 LPH).
 - The ₹2,798 gap between "Total (A+B+C+D)" and "Total cost with G.S.T.".
 
 Jain supplies only non-electrical parts. They will plumb in the owner's
@@ -176,7 +242,7 @@ fixed firmware and can't hold the safety rules.
 | Terminal | Connected to |
 |---|---|
 | R1 | 7.5 hp start: coil of a 24 V DC interposing relay whose contact sits in the starter's AUTO path |
-| R2–R7 | Zone 1–6 solenoids (24 V AC) |
+| R2–R7 | Zone 1–6: each relay drives both subzone solenoids (a and b) of its zone |
 | R8 | Fertigation solenoid (24 V AC) |
 | DI1 | Water meter pulse (reed contact) |
 | DI2 | 3-phase OK: phase-failure relay auxiliary contact |
@@ -187,7 +253,10 @@ fixed firmware and can't hold the safety rules.
 | DI7–DI8 | Spare |
 | RS485 | Analog module (AI1 = P1 before filter, AI2 = P2 after filter, AI3–AI8 spare); phase 2 relay module |
 
-Spare relays: none in phase 1. The phase 2 relay module adds 8–16.
+Spare relays: none in phase 1. The a and b solenoids of a zone land on
+separate terminals in the panel, joined by a link to their relay, so b can
+later move to the relay module (§5.4) without rewiring the field. The
+phase 2 relay module adds 8–16.
 
 ### 5.3 Integration
 
@@ -206,6 +275,32 @@ Spare relays: none in phase 1. The phase 2 relay module adds 8–16.
 - ESPHome's built-in web page on the LAN lets a phone on farm Wi-Fi run or
   stop a zone with HA down.
 
+### 5.4 Subzone control (later, optional)
+
+Phase 1 drives each zone's two solenoids from one relay, so the firmware
+keeps 6 zones and needs no change. Separate control of the a and b halves
+comes in three steps, each usable on its own:
+
+1. **By hand, now:** close one half's ball valve at the manifold and run the
+   zone; the other half runs alone. For repairs and checks, not schedules.
+2. **Hardware:** add the Waveshare Modbus RTU Relay 8CH on the existing
+   RS485 line (address 2, input-to-relay linkage off). Move each b wire from
+   its link to the module: board R2–R7 then drive the a valves, module
+   relays 1–6 the b valves, module relays 7–8 stay spare. 24 V AC through
+   its contacts like the board's.
+3. **Firmware:** a valve map (zone → its a and b outputs) and a per-run
+   choice of a, b or both, default both; schedules, tenant zones and
+   billing stay per zone. Per-subzone flow baselines (about half a zone's)
+   for the start, no-flow and burst checks. A run may hold up to 4 valves,
+   the same flow as 2 whole zones.
+
+Safety with valves on the module: if RS485 replies stop for 10 s the board
+stops the pump (the analog module shares the line, so §6.1's RS485 rule
+already covers it). A b valve then held open by the module passes no water,
+because the pump is on the board's own R1. Uses once it is in: watering
+one half more (a wetter or sandier strip), finding a leak by running each
+half alone, and letting a tenant crop the two halves differently.
+
 ## 6. Rules on the controller
 
 These run on the board whatever HA is doing. Defaults are commissioning
@@ -216,7 +311,7 @@ starting points, adjusted after the first weeks of data.
 | Rule | Default |
 |---|---|
 | Pump may start only with a zone valve open, 3-phase OK and AUTO selected | always |
-| Order | Open the run's valves one at a time, 1 s apart (spreads the solenoids' switch-on surge on the transformer), wait 3 s, start pump; stop pump, wait 5 s, close the valves |
+| Order | Open the run's zone relays one at a time, 1 s apart (each switches its zone's two solenoids; spreads the switch-on surge on the transformer), wait 3 s, start pump; stop pump, wait 5 s, close the valves |
 | Start check | 30 s after start: flow ≥ 50 % of the zone's baseline and pressure normal, else all off + fault |
 | No flow while running | flow ≈ 0 for 20 s: all off + fault |
 | Burst | flow > 130 % of baseline and P2 < 70 % of baseline for 30 s: all off + fault |
@@ -225,7 +320,7 @@ starting points, adjusted after the first weeks of data.
 | Sensor fault | any 4–20 mA loop < 3.5 mA or > 20.5 mA: all off + fault |
 | RS485 lost | no reply from the analog module for 10 s: all off + fault |
 | Grid lost | DI2 drops: R1 off at once, valves close after 5 s, the zone's progress is kept |
-| Zones at once | Admin setting 1–3, default 1; raised only as far as §3.3 allows. Start-check, no-flow and burst baselines are kept per zone combination |
+| Zones at once | Admin setting 1–3, default 1; set to 2 at 2 LPH once §3.3 confirms the flow. Start-check, no-flow and burst baselines are kept per zone combination |
 | Faults latch | until cleared from HA or the board's web page |
 
 ### 6.2 Fertigation cap
@@ -371,7 +466,7 @@ means it was pulled out; HA notifies.
 
 230 V (from the inverter circuit) → RCBO/MCB → surge protector → 24 V DC
 PSU (Mean Well HDR-60-24 class) for the controller, the analog module and
-both sensor loops. A separate 24 V AC transformer, 40 VA (Hager ST314 class), feeds the solenoids: up to 3 zone valves plus the fertigation valve held open, with switch-on staggered. DIN
+both sensor loops. A separate 24 V AC transformer, 40 VA (Hager ST314 class), feeds the solenoids: up to 2 zones (4 solenoids) plus the fertigation valve held open, with switch-on staggered per zone. Check the coil rating: 5 coils held plus 2 switching on must stay under 40 VA (about 5.5 VA held and 10 VA inrush each is fine); otherwise fit a 60 VA transformer. DIN
 terminals, ferrules on every stranded end, IP65 glands, labelled wires.
 Shielded sensor cables earthed at the panel end only.
 
@@ -381,7 +476,7 @@ Shielded sensor cables earthed at the panel end only.
 
 | Link | Cable |
 |---|---|
-| Panel → manifold junction box | 10-core 1.0–1.5 mm² copper (1 common + 8 valves + spares) in PVC conduit; gel-filled connectors at each valve |
+| Panel → manifold junction box | 16-core 1.0–1.5 mm² copper (1 common + 12 zone valves + fertigation + spares) in PVC conduit, so each subzone has its own core; gel-filled connectors at each valve |
 | Transmitters → analog module | 2-core shielded instrument cable, 0.5–0.75 mm² |
 | Water meter → DI1 | 2-core shielded, 0.5 mm² |
 | Controller ↔ analog module | Short twisted pair inside the panel |
@@ -416,7 +511,7 @@ Buy in the EU and bench-test before the trip: the controller, the analog
 module, a 4–20 mA signal generator, and optionally the 24 V panel parts so
 the low-voltage side arrives pre-built (`docs/india-trip-plan.md`). Buy in
 India: transmitters, water meter, transformer, phase-failure relay, mains
-panel parts, cables, conduits, the 7 solenoid valves. Jain supplies the
+panel parts, cables, conduits, the 13 solenoid valves. Jain supplies the
 other drip parts and plumbs in the owner's solenoids, transmitters and meter.
 Already owned and carried from the Netherlands: MS01 × 4, RL560 × 4,
 THR320D × 3, S2108, SenseCAP LoRaWAN starter kit (EU868 hardware; set to
@@ -425,8 +520,10 @@ Quantities: `docs/shopping-list.md`.
 
 ## 13. Open items
 
-- Pump-test results → dripper flow, zones at once, design flow, zone
-  baselines (§3.3).
+- Pump-test results → flow at drip pressure (two zones need about
+  44 m³/h), design flow, zone baselines (§3.3).
+- Jain's 12-valve drawing and hydraulic check (§3.4).
+- The solenoid coil's VA rating (§10.1) and 1½" or 2" valves.
 - Jain's revised bill, checked line by line (§3.4).
 - Relief-valve and overpressure set points with Jain.
 - Confirm the SenseCAP M2 gateway accepts the IN865 plan.
@@ -440,8 +537,13 @@ Run with the electrician and Jain present:
 
 1. **MANUAL:** the starter runs the 7.5 hp with the controller unpowered; a
    solenoid's manual-open screw waters its zone.
-2. **AUTO run:** `run_zone(1, 2000)` opens zone 1, starts the pump after 3 s,
-   stops at about 2,000 L on the meter, then closes the valve after 5 s.
+2. **AUTO run:** `run_zone(1, 2000)` opens zone 1 (Z1a and Z1b), starts the
+   pump after 3 s, stops at about 2,000 L on the meter, then closes the
+   valves after 5 s.
+2a. **Subzone check:** during a run of each zone, close its a ball valve,
+   then its b ball valve: each time the flow drops to about half and the
+   right half of the field stops dripping. This proves every drip line is
+   tapped into its own subzone's pipe.
 3. **No-flow trip:** close zone 1's ball valve during a run: pump off within
    about 20 s, fault latched, phone notified.
 4. **Overpressure:** throttle downstream until P2 passes the trip point:

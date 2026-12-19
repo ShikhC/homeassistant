@@ -31,7 +31,7 @@ unprotected.
 | Pulse-output water meter sized to the head unit | 1 | ₹6,000–15,000 | Irrigation | Reed pulse, e.g. 1 pulse per 10 L. Volume per zone, no-flow, burst and dose checks all depend on it |
 | Phase-failure relay (phase loss, sequence, under-voltage), two contacts | 1 | ₹2,000–3,000 | Irrigation | **Check first:** skip if the 7.5 hp starter already has a single-phasing preventer (SPP) with a spare contact. Add one for the 2 hp if it is 3-phase |
 | 24 V DC PSU, DIN (Mean Well HDR-60-24 class) | 1 | ₹2,000–3,000 | Irrigation | ✅ **Bought** (EU) |
-| 24 V AC zone solenoid valves, normally closed, 2" (to confirm with Jain), manual-open screw, flow control, ≥ 10 bar (Rain Bird PESB / Hunter ICV class, or a hydraulic valve with a 24 V AC pilot) | 6 | ₹6,000–20,000 each, to price locally | Irrigation | Jain plumbs them in; agree size and connection with Jain first |
+| 24 V AC zone solenoid valves, normally closed, 1½" or 2" (one size for all; to confirm with Jain), manual-open screw, flow control, ≥ 10 bar (Rain Bird PESB / Hunter ICV class, or a hydraulic valve with a 24 V AC pilot) | 12 (6 zones × 2 subzones) | INOVATO 2" T-type ₹3,080 + 18 % GST locally; ask for 1½" | Irrigation | Jain plumbs them in; agree size and connection with Jain first |
 | 24 V AC fertigation solenoid, normally closed, ¾–1" | 1 | ₹3,000–8,000 | Irrigation | On the venturi suction line |
 | 24 V AC transformer for the solenoids, 40 VA DIN (Hager ST314 class) | 1 | ₹2,000–4,000 | Irrigation | ✅ **Bought** (EU): Vemer TMC 40/24, with a WAGO 2002-1611 fuse terminal and 4 × T2A fuses |
 | RCBO/MCB, mains surge protector, IP65 glands | 1 set | ₹3,000–6,000 | Irrigation | Mains side of the panel. Enclosure, terminals, ferrules and wire already bought in the EU |
@@ -62,7 +62,7 @@ Cheap insurance or a real convenience. Skip only with a reason.
 | Spare coin cells (check each manual: CR2477 / CR2450 / CR2032) | 12 | — | When the first battery dies |
 | Standalone solar LED floodlights with motion sensors | 4 | ₹3,000–10,000 each | Any time; far corners, not HA-controlled |
 | Zigbee 3-phase CT-clamp energy meter (Tuya PC321-Z-TY class) | 1 | ₹3,000–5,000 | Only for per-phase energy figures |
-| Waveshare Modbus RTU Relay 8CH or 16CH | 1 | ₹4,750 (16CH) | Phase 2 drip on the southern 4 acres |
+| Waveshare Modbus RTU Relay 8CH or 16CH | 1 | ₹4,750 (16CH) | Phase 2 drip, only if the tenant's land joins later |
 | PoE cameras with on-camera person detection + PoE switch/NVR | 4 + 1 | — | Phase 4; Hikvision AcuSense or TP-Link VIGI, must expose person events to HA |
 
 ## Supplied by Jain (in the revised bill)

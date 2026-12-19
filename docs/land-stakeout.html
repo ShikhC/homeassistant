@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drip parcel stake-out</title>
+<meta name="claude:search" content="An interactive stake-out map of a 2.40 hectare drip irrigation parcel divided into six equal zones with a tractor road and turning area. Tap a zone, the road or a peg to read its area, side lengths, corner positions and diagonals, measure between pegs, and follow site instructions in English or Hinglish. It looks like a surveyor's field plan with green zones, a brown road and orange pegs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfcf8,#11150e);--ink:light-dark(#1b2116,#e6ecdd);--mut:light-dark(#596450,#a3ae96);--line:light-dark(#d8dfcd,#2d3527);--card:light-dark(#ffffff,#181e14);
+--za:light-dark(#d3e8b3,#34502a);--zb:light-dark(#b4d58c,#29441f);--zs:light-dark(#4b7a2b,#93c46b);--road:light-dark(#caa673,#7e6240);--house:light-dark(#454b40,#a2a998);--ten:light-dark(#eceee6,#1d2219);
+--acc:light-dark(#d9480f,#ff8a3d);--wat:light-dark(#2463a6,#74aee6);--head:#1f3b18;--headink:#f1f6e9}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--head);color:var(--headink)}
+h1{font:700 clamp(32px,5vw,46px)/1.05 Barlow,sans-serif;margin:0 0 8px}
+h2{font:700 24px/1.15 Barlow,sans-serif;margin:0 0 12px}
+h3{font:600 17px/1.2 Barlow,sans-serif;margin:18px 0 6px}
+header p{margin:0;max-width:70ch;color:#d5e2c6}
+.figs{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:16px}
+.figs div{font:600 15px/1.2 'Barlow Semi Condensed',sans-serif;color:#c9dab6}
+.figs b{display:block;font:700 26px/1.1 Barlow,sans-serif;color:#fff}
+.warn{margin-top:16px;padding:10px 14px;background:#ffe3cf;color:#5a2104;border-radius:8px;max-width:80ch;font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;color:var(--ink);font:500 15px Barlow,sans-serif;min-height:44px;padding:0 14px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.chk{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:15px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--zs)}
+.main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+#mapbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;position:relative}
+.zbar{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;z-index:1}
+.zbar button{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:600 18px Barlow,sans-serif;cursor:pointer}
+.zoomto{margin:4px 0 8px}
+.dl.mes{fill:var(--mut);font-style:italic}
+#map{display:block;width:100%;touch-action:manipulation}
+#map text{font-family:Barlow,sans-serif;pointer-events:none}
+.z{stroke:var(--zs);stroke-width:1;cursor:pointer}.za{fill:var(--za)}.zb{fill:var(--zb)}
+.z.sel{stroke:var(--acc);stroke-width:3}
+.rd{fill:var(--road);cursor:pointer}.rd.sel{stroke:var(--acc);stroke-width:3}
+.hs{fill:var(--house);cursor:pointer}.hs.sel{stroke:var(--acc);stroke-width:3}
+.tn{fill:var(--ten);cursor:pointer}.tn.sel{stroke:var(--acc);stroke-width:2}
+.bd{fill:none;stroke:var(--ink);stroke-width:2}
+.sub{stroke:var(--wat);stroke-width:2;stroke-dasharray:6 4}
+.row{stroke:var(--zs);stroke-width:.6;opacity:.55}
+.pg{cursor:pointer}.pg circle{fill:var(--card);stroke:var(--acc);stroke-width:2}
+.pg.sel circle,.pg.pick circle{fill:var(--acc)}
+.pg .hit{fill:transparent;stroke:none}
+.pl{font-size:12px;font-weight:600;fill:var(--acc)}
+.zl{font-size:17px;font-weight:700;fill:var(--ink)}
+.dl{font-size:12px;font-weight:600;fill:var(--ink)}.dl.sel{fill:var(--acc);font-size:13px}
+.dbg{fill:var(--card);opacity:.88;pointer-events:none}
+.ml{stroke:var(--acc);stroke-width:2.5;stroke-dasharray:2 4}
+.lab{font-size:13px;fill:var(--mut);font-weight:500}
+#panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+#panel .big{font:700 30px/1.1 Barlow,sans-serif}
+#panel .mut,.mut{color:var(--mut);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 14px 'Barlow Semi Condensed',sans-serif;color:var(--mut)}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pid{display:inline-block;min-width:34px;padding:1px 6px;border:2px solid var(--acc);border-radius:6px;color:var(--acc);font-weight:700;text-align:center;cursor:pointer;background:none;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chain{list-style:none;padding:0;margin:8px 0}
+.chain li{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.chain b{font-variant-numeric:tabular-nums}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;max-width:78ch}
+.steps li{counter-increment:s;position:relative;padding:10px 0 10px 44px;border-bottom:1px solid var(--line)}
+.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:30px;height:30px;border-radius:50%;background:var(--head);color:#fff;font-weight:700;display:grid;place-items:center}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.copy{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;min-height:44px;padding:0 14px;font:500 15px Barlow,sans-serif;cursor:pointer}
+.bad{color:var(--acc);font-weight:700}
+.alt{background:light-dark(#f1f5ea,#151a11)}
+pre,.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;white-space:normal;color:var(--mut);font-size:13px}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.z,.rd{transition:fill .15s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Drip parcel stake-out</h1>
+<p>Tap a zone, the road or an orange peg to see its sizes. Every peg is given as a distance in from the north-east boundary along the road (chainage), and left or right of the road's centre line as you walk in from the gate.</p>
+<div class="figs">
+<div><b>2.40 ha</b>drip parcel</div>
+<div><b>6 × 0.393 ha</b>equal zones (0.97 acre)</div>
+<div><b>4 m × 180.9 m</b>road, 8 × 8 m turning area</div>
+<div><b id="npegs">31</b>pegs</div>
+</div>
+<div class="warn">Drawn from Google Maps edge lengths, which miss closing by about 14 m. Peg the property corners A to H first and compare them with the boundary table at the bottom before you mark any zone line.</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<div class="bar">
+<span class="seg" id="view"><button data-v="gate" aria-pressed="true">From the gate</button><button data-v="north" aria-pressed="false">North up</button></span>
+<span class="seg" id="unit"><button data-v="m" aria-pressed="true">Metres</button><button data-v="ft" aria-pressed="false">Feet</button></span>
+<label class="chk"><input type="checkbox" id="o-dims" checked>Dimensions</label>
+<label class="chk"><input type="checkbox" id="o-pegs" checked>Pegs</label>
+<label class="chk"><input type="checkbox" id="o-rows">Drip rows</label>
+<span class="seg"><button id="meas" aria-pressed="false">Measure between pegs</button></span>
+</div>
+<div class="main">
+<div id="mapbox"><div class="zbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button></div><svg id="map" role="img" aria-labelledby="mt"><title id="mt">Plan of the drip parcel with six zones, the road, the house and the pegs</title></svg></div>
+<aside id="panel" aria-live="polite"></aside>
+</div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<div class="bar" style="justify-content:space-between"><h2 style="margin:0">How to set it out on site</h2>
+<span class="seg" id="lang"><button data-v="en" aria-pressed="true">English</button><button data-v="hi" aria-pressed="false">Hinglish</button></span></div>
+<ol class="steps" id="steps"></ol>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<div class="bar" style="justify-content:space-between"><h2 style="margin:0">Peg list</h2><button class="copy" id="copy">Copy as CSV</button></div>
+<p class="mut">Left and right as you walk in from the gate. Left is the house side.</p>
+<div class="scroll"><table class="stack" id="pegtable"><thead><tr><th>Peg</th><th>In from boundary</th><th>From road centre</th><th>Along NE edge from A</th><th>Marks</th></tr></thead><tbody></tbody></table></div>
+</div>
+<div>
+<h2>Boundary check</h2>
+<p class="mut">Measured lengths are from Google Maps. The drawing adjusts them so the outline closes. Edges that differ by more than 1% are marked.</p>
+<div class="scroll"><table id="btable"><thead><tr><th>Edge</th><th>Measured</th><th>Drawing</th><th>Difference</th></tr></thead><tbody></tbody></table></div>
+<h3>Drip layout in every zone</h3>
+<p class="mut" style="margin:0">Rows run NW–SE, along the long side of each zone, 1.2 m apart, drippers every 0.30 m. The submain (blue dashes) runs across the middle of each zone, so each lateral is about half the zone's length.</p>
+</div>
+</div></section>
+
+<script>
+{
+const D = {"road":{"x0":108.19,"x1":112.19,"cx":110.19,"width":4.0,"end_d":180.85,"pad":8.0,"line_d":82.49,"in_parcel_m2":425,"total_m2":755},"parcel":{"m2":24000,"ha":2.4},"zone_m2":3929.1,"boundary":{"pts":[[0.0,-0.0],[212.16,-0.0],[205.6,226.98],[111.45,226.62],[111.21,180.85],[8.61,183.3],[12.58,35.06],[-9.88,31.5]],"names":["A","B","C","D","E","F","G","H"],"measured":[212.35,230.61,94.09,45.08,102.6,146.06,22.67,32.54],"legs":["A-B NE edge","B-C SE edge (forest)","C-D SW edge, south part","D-E SW notch","E-F SW edge, west part","F-G NW edge","G-H N notch","H-A N notch"],"m2":40987,"misclosure":[-7.97,-11.06]},"gate_x":112.19,"ang":-38.59166511774231,"shapes":[{"kind":"zone","name":"Z1","pts":[[108.19,82.49],[108.19,102.32],[10.78,102.32],[11.31,82.49]],"area":1926.4,"part":"west strip","pegs":["P6","P11","P10","P5"],"label":[21.0,92.4],"sub":[[59.48,82.49],[59.48,102.32]]},{"kind":"zone","name":"Z1","pts":[[112.19,82.49],[209.78,82.49],[209.18,103.07],[112.19,103.07]],"area":2002.7,"part":"east strip","pegs":["P7","P9","P13","P12"],"label":[122.5,92.8],"sub":[[160.99,82.49],[160.99,103.07]]},{"kind":"zone","name":"Z2","pts":[[112.19,103.07],[209.18,103.07],[208.01,143.83],[112.19,143.83]],"area":3929.1,"pegs":["P12","P13","P17","P16"],"label":[132.6,123.5],"sub":[[160.69,103.07],[160.69,143.83]]},{"kind":"zone","name":"Z4","pts":[[116.19,180.85],[116.19,172.85],[112.19,172.85],[112.19,143.83],[208.01,143.83],[206.8,185.38],[111.23,185.38],[111.21,180.85]],"area":3929.1,"pegs":["P21","P19","P18","P16","P17","P23","P22","E"],"label":[159.6,164.6],"sub":[[159.61,143.83],[159.61,185.38]]},{"kind":"zone","name":"Z6","pts":[[111.45,226.62],[111.23,185.38],[206.8,185.38],[205.6,226.98]],"area":3929.1,"pegs":["D","P22","P23","C"],"label":[185.4,206.1],"sub":[[159.02,185.38],[159.02,226.8]]},{"kind":"zone","name":"Z3","pts":[[10.78,102.32],[108.19,102.32],[108.19,142.43],[9.71,142.43]],"area":3929.1,"pegs":["P10","P11","P15","P14"],"label":[88.1,122.4],"sub":[[58.95,102.32],[58.95,142.43]]},{"kind":"zone","name":"Z5","pts":[[108.19,180.85],[8.61,183.3],[9.71,142.43],[108.19,142.43]],"area":3929.1,"pegs":["P20","F","P14","P15"],"label":[29.4,162.6],"sub":[[58.4,142.43],[58.4,182.07]]},{"kind":"road","name":"Road","pts":[[112.19,-0.0],[112.19,172.85],[116.19,172.85],[116.19,180.85],[108.19,180.85],[108.19,-0.0]],"area":755.4,"pegs":["P2","P18","P19","P21","P20","P1"]},{"kind":"house","name":"House and control room","pts":[[136.9,82.49],[136.9,57.77],[112.19,57.77],[112.19,82.49]],"area":610.7,"pegs":["P8","P4","P3","P7"]},{"kind":"tenant","name":"Tenant's land","pts":[[136.9,82.49],[136.9,57.77],[112.19,57.77],[112.19,-0.0],[212.16,-0.0],[209.78,82.49]],"area":7537.6,"pegs":["P8","P4","P3","P2","B","P9"]},{"kind":"tenant","name":"Tenant's land","pts":[[11.31,82.49],[12.58,35.06],[-9.88,31.5],[0.0,-0.0],[108.19,-0.0],[108.19,82.49]],"area":8508.5,"pegs":["P5","G","H","A","P1","P6"]}],"pegs":{"A":[0.0,-0.0],"B":[212.16,-0.0],"C":[205.6,226.98],"D":[111.45,226.62],"E":[111.21,180.85],"F":[8.61,183.3],"G":[12.58,35.06],"H":[-9.88,31.5],"P1":[108.19,-0.0],"P2":[112.19,-0.0],"P3":[112.19,57.77],"P4":[136.9,57.77],"P5":[11.31,82.49],"P6":[108.19,82.49],"P7":[112.19,82.49],"P8":[136.9,82.49],"P9":[209.78,82.49],"P10":[10.78,102.32],"P11":[108.19,102.32],"P12":[112.19,103.07],"P13":[209.18,103.07],"P14":[9.71,142.43],"P15":[108.19,142.43],"P16":[112.19,143.83],"P17":[208.01,143.83],"P18":[112.19,172.85],"P19":[116.19,172.85],"P20":[108.19,180.85],"P21":[116.19,180.85],"P22":[111.23,185.38],"P23":[206.8,185.38]}};
+const svg = document.getElementById('map');
+const panel = document.getElementById('panel');
+const ZN = ['Z1','Z2','Z3','Z4','Z5','Z6'];
+const TONE = {Z1:'za',Z4:'za',Z5:'za',Z2:'zb',Z3:'zb',Z6:'zb'};
+const CX = D.road.cx;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S = {view:'gate', unit:'m', dims:true, pegs:true, rows:false, lang:'en', sel:{t:'road'}, meas:false, pick:[]};
+try { const s = JSON.parse(localStorage.getItem('stakeout') || '{}'); for (const k of ['view','unit','lang']) if (s[k]) S[k] = s[k]; } catch (e) {}
+const save = () => { try { localStorage.setItem('stakeout', JSON.stringify({view:S.view, unit:S.unit, lang:S.lang})); } catch (e) {} };
+
+const len = v => S.unit === 'm' ? v.toFixed(1) + ' m' : (v * 3.28084).toFixed(1) + ' ft';
+const area = m => `${Math.round(m).toLocaleString('en-IN')} m² · ${(m / 1e4).toFixed(3)} ha · ${(m / 4046.86).toFixed(2)} acre`;
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const side = x => { const o = x - CX; return Math.abs(o) < 0.05 ? 'on centre' : `${len(Math.abs(o))} ${o > 0 ? 'left' : 'right'}`; };
+const pegsOf = id => D.shapes.filter(s => s.pegs.includes(id));
+const marks = id => {
+  if (D.boundary.names.includes(id)) return 'Property corner ' + id;
+  const n = [...new Set(pegsOf(id).filter(s => s.kind !== 'tenant').map(s => s.kind === 'zone' ? s.name : s.kind === 'road' ? 'road' : 'house'))];
+  return n.join(', ');
+};
+const allPegs = Object.entries(D.pegs).sort((a, b) => a[1][1] - b[1][1] || a[1][0] - b[1][0]);
+document.getElementById('npegs').textContent = allPegs.length;
+
+const a = D.ang * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+const proj = ([x, d]) => S.view === 'gate' ? [-x, -d] : [x * ca + d * sa, -(x * sa - d * ca)];
+let F = null, Z = {z: 1, cu: null, cv: null};
+function fit(w) {
+  const P = D.boundary.pts.map(proj);
+  const u0 = Math.min(...P.map(p => p[0])), u1 = Math.max(...P.map(p => p[0]));
+  const v0 = Math.min(...P.map(p => p[1])), v1 = Math.max(...P.map(p => p[1]));
+  const pad = 46, hmax = Math.max(360, Math.min(w * 1.05, innerHeight * 0.82));
+  const k = Math.min((w - 2 * pad) / (u1 - u0), (hmax - 2 * pad) / (v1 - v0));
+  F = {k, w, h: (v1 - v0) * k + 2 * pad, mu: (u0 + u1) / 2, mv: (v0 + v1) / 2};
+  if (Z.cu === null) { Z.cu = F.mu; Z.cv = F.mv; }
+}
+const K = () => F.k * Z.z;
+const sc = p => { const [u, v] = proj(p); return [F.w / 2 + (u - Z.cu) * K(), F.h / 2 + (v - Z.cv) * K()]; };
+const pts = arr => arr.map(p => sc(p).map(n => n.toFixed(1)).join(',')).join(' ');
+const isSel = (kind, name) => S.sel.t === kind && (kind !== 'zone' || S.sel.name === name);
+
+function placer() {
+  const boxes = [];
+  const free = b => b[0] > 2 && b[1] > 2 && b[2] < F.w - 2 && b[3] < F.h - 2 && !boxes.some(c => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]);
+  return (cands, text, cls, bg, size, force) => {
+    const w = text.length * (size > 14 ? 10 : 6.8) + 8, h = size > 14 ? 22 : 18;
+    for (const [x, y] of cands) {
+      const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+      if (force || free(b)) {
+        boxes.push(b);
+        return (bg ? `<rect class="dbg" x="${b[0].toFixed(1)}" y="${b[1].toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="4"/>` : '') +
+          `<text class="${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central">${esc(text)}</text>`;
+      }
+    }
+    return '';
+  };
+}
+
+function draw() {
+  const w = svg.clientWidth || 600;
+  fit(w);
+  svg.setAttribute('viewBox', `0 0 ${w} ${F.h.toFixed(0)}`);
+  svg.setAttribute('height', F.h.toFixed(0));
+  svg.style.touchAction = Z.z > 1.01 ? 'none' : 'manipulation';
+  let o = '<defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-opacity=".25" stroke-width="1"/></pattern>';
+  D.shapes.forEach((s, i) => { if (s.kind === 'zone') o += `<clipPath id="c${i}"><polygon points="${pts(s.pts)}"/></clipPath>`; });
+  o += '</defs>';
+  let ti = 0;
+  D.shapes.forEach(s => {
+    if (s.kind !== 'tenant') return;
+    const sel = S.sel.t === 'tenant' && S.sel.i === ti;
+    o += `<g data-k="tenant:${ti}" tabindex="0" role="button" aria-label="Tenant's land"><polygon class="tn${sel ? ' sel' : ''}" points="${pts(s.pts)}"/><polygon points="${pts(s.pts)}" fill="url(#hatch)" style="color:var(--ink)" pointer-events="none"/></g>`;
+    ti++;
+  });
+  D.shapes.forEach((s, i) => {
+    if (s.kind !== 'zone') return;
+    o += `<polygon data-k="zone:${s.name}" tabindex="0" role="button" aria-label="Zone ${s.name}" class="z ${TONE[s.name]}${isSel('zone', s.name) ? ' sel' : ''}" points="${pts(s.pts)}"/>`;
+    if (S.rows) {
+      const ds = s.pts.map(p => p[1]), xs = s.pts.map(p => p[0]);
+      const d0 = Math.min(...ds), d1 = Math.max(...ds), x0 = Math.min(...xs), x1 = Math.max(...xs);
+      let r = '';
+      for (let d = d0 + 0.6; d < d1; d += 1.2) { const A = sc([x0, d]), B = sc([x1, d]); r += `<line class="row" x1="${A[0].toFixed(1)}" y1="${A[1].toFixed(1)}" x2="${B[0].toFixed(1)}" y2="${B[1].toFixed(1)}"/>`; }
+      o += `<g clip-path="url(#c${i})" pointer-events="none">${r}</g>`;
+    }
+    const A = sc(s.sub[0]), B = sc(s.sub[1]);
+    o += `<line class="sub" x1="${A[0].toFixed(1)}" y1="${A[1].toFixed(1)}" x2="${B[0].toFixed(1)}" y2="${B[1].toFixed(1)}" pointer-events="none"/>`;
+  });
+  D.shapes.forEach(s => {
+    if (s.kind === 'road') o += `<polygon data-k="road" tabindex="0" role="button" aria-label="Road" class="rd${isSel('road') ? ' sel' : ''}" points="${pts(s.pts)}"/>`;
+    if (s.kind === 'house') o += `<polygon data-k="house" tabindex="0" role="button" aria-label="House and control room" class="hs${isSel('house') ? ' sel' : ''}" points="${pts(s.pts)}"/>`;
+  });
+  o += `<polygon class="bd" points="${pts(D.boundary.pts)}"/>`;
+  if (S.pick.length === 2) {
+    const A = sc(D.pegs[S.pick[0]]), B = sc(D.pegs[S.pick[1]]);
+    o += `<line class="ml" x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}"/>`;
+  }
+  const pegG = [];
+  if (S.pegs) allPegs.forEach(([id, p]) => {
+    const [x, y] = sc(p), big = D.boundary.names.includes(id);
+    const cls = 'pg' + ((S.sel.t === 'peg' && S.sel.id === id) ? ' sel' : '') + (S.pick.includes(id) ? ' pick' : '');
+    pegG.push(`<g class="${cls}" data-k="peg:${id}" tabindex="0" role="button" aria-label="Peg ${id}"><circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${big ? 6 : 4.5}"/></g>`);
+  });
+
+  // Labels in priority order; each is skipped if it would cover another.
+  const put = placer(), L = [];
+  D.shapes.filter(s => s.kind === 'zone').forEach(s => { const [x, y] = sc(s.label); L.push(put([[x, y]], s.name, 'zl', false, 17, true)); });
+  const hc = D.shapes.find(s => s.kind === 'house');
+  { const [x, y] = sc([(hc.pts[0][0] + hc.pts[2][0]) / 2, (hc.pts[0][1] + hc.pts[2][1]) / 2]); L.push(put([[x, y]], 'House', 'lab', true, 13)); }
+  { const [x, y] = sc([D.gate_x - 2, -9]); L.push(put([[x, y], [x, y - 14]], 'Gate', 'lab', true, 13)); }
+  if (S.pick.length === 2) {
+    const A = sc(D.pegs[S.pick[0]]), B = sc(D.pegs[S.pick[1]]), mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2;
+    L.push(put([[mx, my - 14], [mx, my + 14]], len(dist(D.pegs[S.pick[0]], D.pegs[S.pick[1]])), 'dl sel', true, 13, true));
+  }
+  if (S.pegs) allPegs.slice().sort((a, b) => D.boundary.names.includes(b[0]) - D.boundary.names.includes(a[0])).forEach(([id, p]) => {
+    const [x, y] = sc(p);
+    L.push(put([[x + 13, y - 11], [x - 13, y - 11], [x + 13, y + 11], [x - 13, y + 11]], id, 'pl', false, 12, (S.sel.t === 'peg' && S.sel.id === id) || S.pick.includes(id)));
+  });
+  const seen = new Set();
+  const edges = (s, cls, mark) => {
+    const ctr = sc(s.label || s.pts.reduce((m, p) => [m[0] + p[0] / s.pts.length, m[1] + p[1] / s.pts.length], [0, 0]));
+    s.pts.forEach((p, j) => {
+      const q = s.pts[(j + 1) % s.pts.length], key = [p, q].map(v => v.join(',')).sort().join('|');
+      if (!mark && seen.has(key)) return;
+      seen.add(key);
+      const A = sc(p), B = sc(q), text = len(dist(p, q));
+      if (Math.hypot(B[0] - A[0], B[1] - A[1]) < text.length * 6.8 + 16) return;
+      const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, dx = ctr[0] - mx, dy = ctr[1] - my, m = Math.hypot(dx, dy) || 1;
+      L.push(put([12, 24, 0, -12].map(t => [mx + dx / m * t, my + dy / m * t]), text, cls, true, 12));
+    });
+  };
+  D.shapes.filter(s => (s.kind === 'zone' && isSel('zone', s.name)) || (s.kind === 'road' && isSel('road')) || (s.kind === 'house' && isSel('house'))).forEach(s => edges(s, 'dl sel', true));
+  if (S.dims) {
+    D.shapes.filter(s => s.kind === 'zone').forEach(s => edges(s, 'dl', false));
+    const B = D.boundary.pts, cs = sc(B.reduce((m, p) => [m[0] + p[0] / B.length, m[1] + p[1] / B.length], [0, 0]));
+    B.forEach((p, j) => {
+      const q = B[(j + 1) % B.length], [x, y] = sc([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+      const dx = x - cs[0], dy = y - cs[1], m = Math.hypot(dx, dy) || 1;
+      L.push(put([22, 36, 50].map(t => [x + dx / m * t, y + dy / m * t]), len(D.boundary.measured[j]) + ' measured', 'dl mes', true, 12));
+    });
+  }
+  o += pegG.join('') + L.join('');
+  {
+    const P0 = sc([100, 100]), P1 = sc([100 + Math.sin(a) * 20, 100 - Math.cos(a) * 20]);
+    let dx = P1[0] - P0[0], dy = P1[1] - P0[1]; const m = Math.hypot(dx, dy); dx /= m; dy /= m;
+    const cx = w - 34, cy = 40;
+    o += `<line x1="${cx - dx * 18}" y1="${cy - dy * 18}" x2="${cx + dx * 18}" y2="${cy + dy * 18}" style="stroke:var(--ink)" stroke-width="2"/>`;
+    o += `<polygon points="${cx + dx * 24},${cy + dy * 24} ${cx + dx * 12 - dy * 6},${cy + dy * 12 + dx * 6} ${cx + dx * 12 + dy * 6},${cy + dy * 12 - dx * 6}" style="fill:var(--ink)"/>`;
+    o += `<text class="zl" x="${cx - dx * 32}" y="${cy - dy * 32}" text-anchor="middle" dominant-baseline="central">N</text>`;
+  }
+  { const sb = Z.z >= 4 ? 10 : Z.z >= 2 ? 20 : 50, Lp = sb * K(), y = F.h - 16; o += `<line x1="16" y1="${y}" x2="${16 + Lp}" y2="${y}" style="stroke:var(--ink)" stroke-width="3"/>` + `<text class="lab" x="${16 + Lp + 8}" y="${y}" dominant-baseline="central">${S.unit === 'm' ? sb + ' m' : Math.round(sb * 3.28084) + ' ft'}</text>`; }
+  svg.innerHTML = svg.querySelector('title').outerHTML + o;
+}
+
+function zoomTo(list, zmax) {
+  const P = list.map(proj);
+  const u0 = Math.min(...P.map(p => p[0])), u1 = Math.max(...P.map(p => p[0])), v0 = Math.min(...P.map(p => p[1])), v1 = Math.max(...P.map(p => p[1]));
+  Z.cu = (u0 + u1) / 2; Z.cv = (v0 + v1) / 2;
+  Z.z = Math.max(1, Math.min(zmax || 8, 0.8 * Math.min(F.w / Math.max(u1 - u0, 1), F.h / Math.max(v1 - v0, 1)) / F.k));
+  draw();
+}
+const zoomBy = f => { Z.z = Math.max(1, Math.min(10, Z.z * f)); if (Z.z === 1) { Z.cu = F.mu; Z.cv = F.mv; } draw(); };
+let drag = null, moved = false;
+svg.addEventListener('pointerdown', e => { if (Z.z <= 1.01) return; drag = {x: e.clientX, y: e.clientY, cu: Z.cu, cv: Z.cv, id: e.pointerId}; moved = false; });
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!moved && Math.hypot(dx, dy) < 5) return;
+  if (!moved) { moved = true; svg.setPointerCapture(drag.id); }
+  const r = F.w / svg.getBoundingClientRect().width;
+  Z.cu = drag.cu - dx * r / K(); Z.cv = drag.cv - dy * r / K();
+  requestAnimationFrame(draw);
+});
+svg.addEventListener('pointerup', () => { drag = null; });
+svg.addEventListener('pointercancel', () => { drag = null; });
+
+const pegChip = id => `<button class="pid" data-peg="${esc(id)}">${esc(id)}</button>`;
+function cornerTable(ids, P) {
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Peg</th><th>In from boundary</th><th>From road centre</th><th>Along NE edge</th></tr></thead><tbody>` +
+    ids.map((id, i) => { const p = P[i]; return `<tr><td>${id ? pegChip(id) : '–'}</td><td class="n">${len(p[1])}</td><td class="n">${side(p[0])}</td><td class="n">${len(p[0])}</td></tr>`; }).join('') + '</tbody></table></div>';
+}
+function sides(s) {
+  return '<ul class="chain">' + s.pts.map((p, j) => {
+    const q = s.pts[(j + 1) % s.pts.length];
+    return `<li><b>${len(dist(p, q))}</b><span>${esc(s.pegs[j] || '–')} → ${esc(s.pegs[(j + 1) % s.pts.length] || '–')}</span></li>`;
+  }).join('') + '</ul>';
+}
+function angleAt(arr, j) {
+  const n = arr.length, p = arr[(j + n - 1) % n], q = arr[j], r = arr[(j + 1) % n];
+  const a1 = Math.atan2(p[1] - q[1], p[0] - q[0]), a2 = Math.atan2(r[1] - q[1], r[0] - q[0]);
+  let d = Math.abs(a1 - a2) * 180 / Math.PI; if (d > 180) d = 360 - d; return d;
+}
+
+function zonePanel(name) {
+  const parts = D.shapes.filter(s => s.kind === 'zone' && s.name === name);
+  const tot = parts.reduce((m, s) => m + s.area, 0);
+  let h = `<h2>Zone ${esc(name)}</h2><div class="big">${(tot / 1e4).toFixed(3)} ha</div><p class="mut">${area(tot)}. Every zone is the same size.</p>`;
+  if (name === 'Z1') h += '<p>Two strips, one each side of the road, on <b>one valve</b>. The submain crosses under the road in a sleeve.</p>';
+  if (name === 'Z4') h += '<p>The road\'s turning area is cut from this zone\'s corner by the road end.</p>';
+  parts.forEach(s => {
+    const xs = s.pts.map(p => p[0]), ds = s.pts.map(p => p[1]);
+    const Lx = Math.max(...xs) - Math.min(...xs), Ld = Math.max(...ds) - Math.min(...ds);
+    h += `<h3>${s.part ? esc(s.part[0].toUpperCase() + s.part.slice(1)) + ' · ' : ''}${area(s.area)}</h3>`;
+    h += `<p class="mut">About ${len(Lx)} long (along the rows) × ${len(Ld)} deep (along the road).</p>`;
+    h += cornerTable(s.pegs, s.pts);
+    h += '<h3>Sides</h3>' + sides(s);
+    if (s.pts.length === 4) h += `<h3>Diagonals (check)</h3><ul class="chain"><li><b>${len(dist(s.pts[0], s.pts[2]))}</b><span>${esc(s.pegs[0])} ↔ ${esc(s.pegs[2])}</span></li><li><b>${len(dist(s.pts[1], s.pts[3]))}</b><span>${esc(s.pegs[1])} ↔ ${esc(s.pegs[3])}</span></li></ul>`;
+    const subL = dist(s.sub[0], s.sub[1]);
+    h += `<h3>Drip</h3><p class="mut" style="margin:0">About ${Math.floor(Ld / 1.2)} rows at 1.2 m. Submain ${len(subL)} long across the middle; laterals about ${len(Lx / 2)} each way.</p>`;
+  });
+  return h;
+}
+function roadPanel() {
+  const r = D.road, z = n => D.shapes.filter(s => s.kind === 'zone' && s.name === n);
+  const cut = (n, sideFn) => { const s = z(n).find(sideFn); return Math.min(...s.pts.map(p => p[1])); };
+  const W = s => Math.max(...s.pts.map(p => p[0])) < CX, E = s => !W(s);
+  const list = [
+    [0, 'Gate, on the north-east boundary. Road from ' + len(r.x0) + ' to ' + len(r.x1) + ' along the NE edge from corner A'],
+    [D.shapes.find(s => s.kind === 'house').pts.reduce((m, p) => Math.min(m, p[1]), 1e9), 'House plot starts, on the left'],
+    [r.line_d, 'Parcel line: drip land starts, Z1 both sides'],
+    [cut('Z3', W), 'Right side: Z1 ends, Z3 starts'],
+    [cut('Z2', E), 'Left side: Z1 ends, Z2 starts'],
+    [cut('Z5', W), 'Right side: Z3 ends, Z5 starts'],
+    [cut('Z4', E), 'Left side: Z2 ends, Z4 starts'],
+    [r.end_d - r.pad, 'Turning area starts: widen 4 m more to the left'],
+    [r.end_d, 'Road ends at the notch corner E'],
+    [cut('Z6', E), 'Left side: Z4 ends, Z6 starts (' + len(cut('Z6', E) - r.end_d) + ' past the road end; carry the centre line on)'],
+  ].sort((a, b) => a[0] - b[0]);
+  return `<h2>Road</h2><div class="big">4 m wide</div><p class="mut">${len(r.end_d)} from the gate to the notch corner, set at a right angle to the north-east boundary. ${r.in_parcel_m2} m² inside the drip parcel, ${r.total_m2 - r.in_parcel_m2} m² on the tenant's land, ${r.total_m2} m² in all.</p>
+  <h3>Along the road from the gate</h3><ul class="chain">${list.map(([d, t]) => `<li><b>${len(d)}</b><span>${esc(t)}</span></li>`).join('')}</ul>
+  <h3>Turning area</h3><p class="mut" style="margin:0">${len(r.pad)} × ${len(r.pad)}: from ${len(r.end_d - r.pad)} to ${len(r.end_d)} in, from the road's right edge to ${len(r.x0 + r.pad - CX)} left of the centre line. Reverse into it to turn a tractor and trolley.</p>`;
+}
+function pegPanel(id) {
+  const p = D.pegs[id], bi = D.boundary.names.indexOf(id);
+  let h = `<h2>Peg ${esc(id)}</h2><p>${esc(marks(id))}</p><ul class="chain">
+  <li><b>${len(p[1])}</b><span>in from the north-east boundary, along the road (chainage)</span></li>
+  <li><b>${side(p[0])}</b><span>of the road centre line, square to the road</span></li>
+  <li><b>${len(p[0])}</b><span>along the north-east edge from corner A</span></li></ul>`;
+  if (bi >= 0) {
+    const n = D.boundary.pts.length, prev = (bi + n - 1) % n;
+    h += `<h3>Boundary edges at this corner</h3><ul class="chain"><li><b>${len(D.boundary.measured[prev])}</b><span>${esc(D.boundary.legs[prev])} (measured)</span></li><li><b>${len(D.boundary.measured[bi])}</b><span>${esc(D.boundary.legs[bi])} (measured)</span></li></ul><p class="mut">Corner angle in the drawing about ${angleAt(D.boundary.pts, bi).toFixed(0)}°.</p>`;
+  }
+  const near = allPegs.filter(([k]) => k !== id).map(([k, q]) => [k, dist(p, q)]).sort((a, b) => a[1] - b[1]).slice(0, 4);
+  h += `<h3>Nearest pegs (check with a tape)</h3><ul class="chain">${near.map(([k, d]) => `<li><b>${len(d)}</b><span>${pegChip(k)}</span></li>`).join('')}</ul>`;
+  return h;
+}
+function measPanel() {
+  let h = '<h2>Measure between pegs</h2>';
+  if (S.pick.length < 2) return h + `<p>Tap ${S.pick.length ? 'a second' : 'two'} peg${S.pick.length ? '' : 's'} on the map${S.pick.length ? ' (first: ' + esc(S.pick[0]) + ')' : ''}.</p>`;
+  const [a, b] = S.pick.map(k => D.pegs[k]);
+  return h + `<div class="big">${len(dist(a, b))}</div><p class="mut">from ${pegChip(S.pick[0])} to ${pegChip(S.pick[1])}</p><ul class="chain"><li><b>${len(Math.abs(a[1] - b[1]))}</b><span>along the road direction</span></li><li><b>${len(Math.abs(a[0] - b[0]))}</b><span>square to the road</span></li></ul><p class="mut">Tap two more pegs for a new measurement.</p>`;
+}
+function info() {
+  const t = S.sel.t;
+  if (S.meas) return measPanel();
+  const zb = '<button class="copy zoomto">Zoom to this</button>';
+  if (t === 'zone') return zonePanel(S.sel.name).replace('</h2>', '</h2>' + zb);
+  if (t === 'road') return roadPanel().replace('</h2>', '</h2>' + zb);
+  if (t === 'peg') return pegPanel(S.sel.id).replace('</h2>', '</h2>' + zb);
+  if (t === 'house') { const s = D.shapes.find(s => s.kind === 'house'); return `<h2>House and control room</h2><p class="mut">${area(s.area)}, about ${len(24.7)} square, on the left of the road just before the parcel line. Outside the drip parcel.</p>` + cornerTable(s.pegs, s.pts); }
+  if (t === 'tenant') { const s = D.shapes.filter(s => s.kind === 'tenant')[S.sel.i]; return `<h2>Tenant's land</h2><p class="mut">${area(s.area)}. Not part of the drip. The first ${len(D.road.line_d)} of the road crosses it, so a right of way is needed.</p>`; }
+  return '';
+}
+function render() {
+  draw();
+  panel.innerHTML = info();
+  for (const [id, v] of [['view', S.view], ['unit', S.unit], ['lang', S.lang]]) document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  document.getElementById('meas').setAttribute('aria-pressed', S.meas);
+  table(); steps(); btable();
+}
+
+function choose(k) {
+  const [t, v] = k.split(':');
+  if (t === 'peg' && S.meas) { S.pick = S.pick.length >= 2 ? [v] : [...S.pick, v].filter((x, i, a) => a.indexOf(x) === i); }
+  else if (t === 'peg') S.sel = {t: 'peg', id: v};
+  else if (t === 'zone') S.sel = {t: 'zone', name: v};
+  else if (t === 'tenant') S.sel = {t: 'tenant', i: +v};
+  else S.sel = {t};
+  render();
+}
+svg.addEventListener('click', e => { if (moved) { moved = false; return; } const g = e.target.closest('[data-k]'); if (g) choose(g.dataset.k); });
+svg.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest('[data-k]'); if (g) { e.preventDefault(); choose(g.dataset.k); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('.pid'); if (b) { S.meas = false; S.pick = []; choose('peg:' + b.dataset.peg); document.getElementById('mapbox').scrollIntoView({block: 'nearest'}); }
+});
+for (const id of ['view', 'unit', 'lang']) document.getElementById(id).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[id] = b.dataset.v; if (id === 'view') { Z = {z: 1, cu: null, cv: null}; } save(); render(); });
+document.getElementById('zin').addEventListener('click', () => zoomBy(1.6));
+document.getElementById('zout').addEventListener('click', () => zoomBy(1 / 1.6));
+document.getElementById('zfit').addEventListener('click', () => { Z = {z: 1, cu: null, cv: null}; draw(); });
+document.addEventListener('click', e => { if (!e.target.closest('.zoomto')) return; const t = S.sel.t; let list;
+  if (t === 'zone') list = D.shapes.filter(s => s.kind === 'zone' && s.name === S.sel.name).flatMap(s => s.pts);
+  else if (t === 'road' || t === 'house') list = D.shapes.find(s => s.kind === t).pts;
+  else if (t === 'peg') { const p = D.pegs[S.sel.id]; list = [[p[0] - 12, p[1] - 12], [p[0] + 12, p[1] + 12]]; }
+  if (list) { zoomTo(list, t === 'road' ? 3 : 8); document.getElementById('mapbox').scrollIntoView({block: 'nearest'}); } });
+document.getElementById('meas').addEventListener('click', () => { S.meas = !S.meas; S.pick = []; render(); });
+document.getElementById('o-dims').addEventListener('change', e => { S.dims = e.target.checked; draw(); });
+document.getElementById('o-pegs').addEventListener('change', e => { S.pegs = e.target.checked; draw(); });
+document.getElementById('o-rows').addEventListener('change', e => { S.rows = e.target.checked; draw(); });
+
+function table() {
+  document.querySelector('#pegtable tbody').innerHTML = allPegs.map(([id, p]) => `<tr><td>${pegChip(id)}</td><td class="n">${len(p[1])}</td><td class="n">${side(p[0])}</td><td class="n">${len(p[0])}</td><td>${esc(marks(id))}</td></tr>`).join('');
+}
+function btable() {
+  const B = D.boundary;
+  document.querySelector('#btable tbody').innerHTML = B.pts.map((p, j) => {
+    const q = B.pts[(j + 1) % B.pts.length], dr = dist(p, q), m = B.measured[j], pc = (dr - m) / m * 100;
+    return `<tr><td>${esc(B.names[j])}–${esc(B.names[(j + 1) % B.pts.length])} <span class="mut">${esc(B.legs[j].replace(/^[A-H]-[A-H] /, ''))}</span></td><td class="n">${len(m)}</td><td class="n">${len(dr)}</td><td class="n${Math.abs(pc) > 1 ? ' bad' : ''}">${pc > 0 ? '+' : ''}${pc.toFixed(1)}%</td></tr>`;
+  }).join('');
+}
+document.getElementById('copy').addEventListener('click', async e => {
+  const rows = [['peg', 'in_from_boundary_m', 'from_road_centre_m (+ left)', 'along_ne_edge_m', 'marks']].concat(allPegs.map(([id, p]) => [id, p[1].toFixed(2), (p[0] - CX).toFixed(2), p[0].toFixed(2), marks(id)]));
+  const txt = rows.map(r => r.map(c => /[",]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c).join(',')).join('\n');
+  try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copied'; } catch (err) { e.target.textContent = 'Copy not allowed here'; }
+  setTimeout(() => { e.target.textContent = 'Copy as CSV'; }, 2000);
+});
+
+const STEPS = {
+  en: [
+    'Tie a string line along the <b>north-east boundary</b> through the gate. Peg corner <b>A</b> (north) and the gate. This line is the base for every measurement.',
+    'From the gate, set the <b>road centre line</b> at a right angle to that string: 3 m along the string, 4 m in, the slant must be exactly 5 m (6-8-10 or 9-12-15 is more accurate). Peg the centre line every 20 m up to <b>180.9 m</b>. The road edges are 2 m each side.',
+    '<b>Chainage</b> is the distance in from the north-east boundary along the road centre line. Every peg in the list has a chainage and a distance left or right of the centre line. Left is the house side when you walk in from the gate.',
+    'At each zone line\'s chainage (tap the road for the list), set a right angle from the centre line with 3-4-5 and run a string out to the boundary on that side. The lines on the left and right sides are at <b>different</b> chainages on purpose: that is what makes all six zones the same size.',
+    'The line between Z4 and Z6 is <b>4.5 m past</b> the road end: carry the centre line on with the string before you turn the right angle.',
+    'Turning area: from <b>172.9 to 180.9 m</b>, widen the road by 4 m more on the left.',
+    'Check each rectangle: its two <b>diagonals</b> must match within about 0.3 m (tap a zone to see them). If the boundary pegs land more than about 1% away from the table, stop and re-solve the zones before digging.',
+  ],
+  hi: [
+    'Gate se hote hue <b>north-east wali boundary</b> pe rassi baandho. Kona <b>A</b> (north) aur gate pe khoonta. Saari naap isi rassi se hogi.',
+    'Gate se <b>sadak ki beech wali line</b> rassi ke 90° pe nikaalo: rassi pe 3 m, andar 4 m, tirchha theek 5 m hona chahiye (6-8-10 ya 9-12-15 zyada sahi). Beech ki line pe har 20 m pe khoonta, <b>180.9 m</b> tak. Sadak beech se dono taraf 2 m.',
+    '<b>Chainage</b> matlab boundary se sadak ke saath andar ki doori. List mein har khoonte ki chainage hai, aur beech wali line se baayein ya daayein kitna. Gate se andar chalte hue baayein taraf ghar hai.',
+    'Har zone line ki chainage pe (sadak pe tap karke list dekho) beech wali line se 3-4-5 se 90° banao aur rassi us taraf boundary tak le jao. Baayein aur daayein ki line <b>alag alag</b> chainage pe hain, jaan boojh ke: isi se chhe zone barabar bante hain.',
+    'Z4 aur Z6 ke beech ki line sadak khatam hone ke <b>4.5 m aage</b> hai: pehle rassi se beech wali line aage badhao, phir 90° banao.',
+    'Tractor ghumane ki jagah: <b>172.9 se 180.9 m</b> tak, sadak ko baayein taraf 4 m aur chauda karo.',
+    'Har rectangle check karo: dono <b>tirchhe (diagonal)</b> lagbhag barabar hone chahiye, 0.3 m tak farak chalega (zone pe tap karke dekho). Agar boundary ke khoonte table se 1% se zyada door aayein, to khudai se pehle ruk ke zone dobara banwao.',
+  ],
+};
+function steps() { document.getElementById('steps').innerHTML = STEPS[S.lang].map(t => `<li>${t}</li>`).join(''); }
+
+let lastW = 0;
+const ro = new ResizeObserver(() => { const w = svg.clientWidth; if (Math.abs(w - lastW) > 1) { lastW = w; draw(); } });
+ro.observe(document.getElementById('mapbox'));
+render();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+<svg width="100%" viewBox="0 0 680 560" role="img">
+<title>Fixed 2.40 ha drip parcel in six equal zones</title>
+<desc>The 10.1-acre plot. A straight line 82.5 m in from the north-east edge, just south-west of the house, bounds the fixed 2.40 ha drip parcel; the rest is the tenant’s. The road runs from the gate straight through the parcel to the notch, ending in an 8 m turning area. Six equal zones of 0.393 ha: Z1 is a band on both sides of the road along the parcel line, Z2 to Z6 are rectangles, two west and three east of the road.</desc>
+<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#888780" stroke-width="0.6" stroke-opacity="0.6"/></pattern><pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#0F6E56" fill-opacity="0.7"/></pattern><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<path d="M217.4 50.0 L460.0 243.6 L245.3 497.1 L138.0 410.7 L179.6 358.2 L60.0 267.4 L199.8 101.6 L177.3 77.0 L217.4 50.0 Z" fill="none" stroke="var(--t)" stroke-width="1.5"/>
+<path d="M298.6 269.2 L321.2 241.0 L292.9 218.4 L345.7 152.4 L460.0 243.6 L382.0 335.7 L298.6 269.2 Z" fill="#B4B2A9" fill-opacity="0.18" stroke="#888780" stroke-width="0.8"/>
+<path d="M298.6 269.2 L321.2 241.0 L292.9 218.4 L345.7 152.4 L460.0 243.6 L382.0 335.7 L298.6 269.2 Z" fill="url(#hatch)"/>
+<path d="M155.1 154.6 L199.8 101.6 L177.3 77.0 L217.4 50.0 L341.1 148.7 L265.8 243.0 L155.1 154.6 Z" fill="#B4B2A9" fill-opacity="0.18" stroke="#888780" stroke-width="0.8"/>
+<path d="M155.1 154.6 L199.8 101.6 L177.3 77.0 L217.4 50.0 L341.1 148.7 L265.8 243.0 L155.1 154.6 Z" fill="url(#hatch)"/>
+<path d="M265.8 243.0 L247.8 265.7 L136.4 176.8 L155.1 154.6 L265.8 243.0 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="192.1" y1="221.2" x2="210.2" y2="198.6" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M270.4 246.7 L382.0 335.7 L362.5 358.7 L251.6 270.2 L270.4 246.7 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="307.4" y1="314.8" x2="326.2" y2="291.2" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M251.6 270.2 L362.5 358.7 L324.0 404.2 L214.5 316.8 L251.6 270.2 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="269.9" y1="361.0" x2="307.1" y2="314.5" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M136.4 176.8 L247.8 265.7 L211.2 311.5 L98.6 221.6 L136.4 176.8 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="154.9" y1="266.6" x2="191.5" y2="220.7" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M185.3 362.7 L192.6 353.6 L188.0 349.9 L214.5 316.8 L324.0 404.2 L284.7 450.6 L175.4 363.4 L179.6 358.2 L180.7 359.1 L185.3 362.7 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="230.7" y1="407.6" x2="268.7" y2="360.0" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M176.1 355.4 L176.1 355.5 L60.0 267.4 L98.6 221.6 L211.2 311.5 L183.4 346.3 L176.1 355.4 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="118.0" y1="311.5" x2="154.2" y2="266.1" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M138.0 410.7 L175.4 363.4 L284.7 450.6 L245.3 497.1 L245.3 497.1 L138.0 410.7 Z" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<line x1="192.3" y1="454.4" x2="230.0" y2="407.0" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<path d="M345.7 152.4 L188.0 349.9 L192.6 353.6 L185.3 362.7 L180.7 359.1 L179.6 358.2 L176.1 355.4 L183.4 346.3 L341.1 148.7 L345.7 152.4 Z" fill="#888780" fill-opacity="0.6" stroke="none"/>
+<path d="M298.6 269.2 L321.2 241.0 L292.9 218.4 L270.4 246.7 L298.6 269.2 Z" fill="#5F5E5A" fill-opacity="0.85" stroke="#444441" stroke-width="0.8"/>
+<text class="th" x="166" y="182" text-anchor="middle" dominant-baseline="central">Z1</text>
+<text class="th" x="293" y="284" text-anchor="middle" dominant-baseline="central">Z1</text>
+<text class="th" x="314" y="358" text-anchor="middle" dominant-baseline="central">Z2</text>
+<text class="th" x="146" y="222" text-anchor="middle" dominant-baseline="central">Z3</text>
+<text class="th" x="275" y="404" text-anchor="middle" dominant-baseline="central">Z4</text>
+<text class="th" x="108" y="267" text-anchor="middle" dominant-baseline="central">Z5</text>
+<text class="th" x="184" y="409" text-anchor="middle" dominant-baseline="central">Z6</text>
+<text class="ts" x="380" y="250" text-anchor="middle" dominant-baseline="central">Tenant</text>
+<text class="ts" x="251" y="154" text-anchor="middle" dominant-baseline="central">Tenant</text>
+<line x1="356.2" y1="134.5" x2="343.4" y2="150.5" stroke="var(--t)" stroke-width="1" marker-end="url(#arrow)"/>
+<text class="ts" x="362" y="129">Gate</text>
+<line x1="70" y1="120" x2="70" y2="84" stroke="var(--t)" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text class="th" x="70" y="72" text-anchor="middle">N</text>
+<line x1="60" y1="520" x2="133" y2="520" stroke="var(--t)" stroke-width="2"/>
+<text class="ts" x="60" y="538">0</text><text class="ts" x="133" y="538" text-anchor="middle">50 m</text>
+<rect x="476" y="330" width="16" height="12" fill="#97C459" fill-opacity="0.32" stroke="#3B6D11" stroke-width="0.8"/>
+<text class="ts" x="500" y="336" dominant-baseline="central">Drip: 6 x 0.393 ha</text>
+<rect x="476" y="356" width="16" height="12" fill="#B4B2A9" fill-opacity="0.18" stroke="#888780" stroke-width="0.8"/><rect x="476" y="356" width="16" height="12" fill="url(#hatch)"/>
+<text class="ts" x="500" y="362" dominant-baseline="central">Tenant’s land</text>
+<rect x="476" y="382" width="16" height="12" fill="#888780" fill-opacity="0.6"/>
+<text class="ts" x="500" y="388" dominant-baseline="central">Road and turning area</text>
+<rect x="476" y="408" width="16" height="12" fill="#5F5E5A" fill-opacity="0.85" stroke="#444441" stroke-width="0.8"/>
+<text class="ts" x="500" y="414" dominant-baseline="central">House and control room</text>
+<line x1="476" y1="440" x2="492" y2="440" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text class="ts" x="500" y="440" dominant-baseline="central">Submain</text>
+<text class="ts" x="476" y="466" dominant-baseline="central">Z1: one valve, both sides</text>
+<text class="ts" x="476" y="484" dominant-baseline="central">Rows run NW-SE</text>
+</svg>
