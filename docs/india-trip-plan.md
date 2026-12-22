@@ -10,7 +10,9 @@ and `docs/superpowers/specs/2026-10-12-farm-security-ha-design.md`. Parts:
 The HA PC and the Dongle Max are already at the farm, so Zigbee pairing
 happens on site. Everything ESPHome-based can be built and tested in the
 Netherlands without HA: the ESPHome CLI on the Mac compiles and flashes,
-and each device's own web page is enough for bench tests. The farm's HA
+and each device's own web page plus `scripts/bench.py` (which starts test
+runs the way HA would) are enough for bench tests. Windows laptop:
+step by step in `docs/windows-bench-guide.md`. The farm's HA
 adopts the devices on arrival.
 
 ## 1. Before the trip (Netherlands, now → departure)

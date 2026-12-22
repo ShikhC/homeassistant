@@ -1,5 +1,8 @@
 # ESPHome devices
 
+On Windows, follow `docs/windows-bench-guide.md` instead of the Mac setup
+below; it also has the full bench test.
+
 | File | Device |
 |---|---|
 | `irrigation.yaml` | Pump-room controller (Waveshare ESP32-S3-ETH-8DI-8RO). Farm build |
@@ -75,12 +78,14 @@ with a push button.
 1. Flash `irrigation-bench.yaml` over USB-C. The board appears on the LAN;
    open its page.
 2. Bridge DI2 (grid) and DI3 (AUTO). Leave DI4 open for now.
-3. Set "Zones at once" to 1. Run zone 1 with 200 L from the page (or
-   `run_zone`). Expect: R2 on, R1 on 3 s later.
+3. Set "Zones at once" to 1. Run zone 1 with 200 L with
+   `python scripts/bench.py run 1 200` (the page cannot start runs).
+   Expect: R2 on, R1 on 3 s later.
 4. Within 10 s bridge DI4 (pump running), else the board trips "pump
    commanded but not running". Press the meter button every few seconds:
    each press is 10 L. After 20 presses R1 goes off, R2 5 s later.
-5. No flow: start again and don't press the button; trip after 30 s.
+5. No flow: start again and don't press the button; trip 30 s after the
+   pump starts.
 6. Grid: start a run, open DI2: R1 off at once, R2 off after 5 s, state
    "waiting for grid". Bridge DI2 again: resumes after 3 min.
 7. Zones at once = 3, run zones 1–3: R2, R3, R4 on 1 s apart.
