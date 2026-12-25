@@ -56,9 +56,9 @@ Step-by-step instructions, verification checks, and live pass/fail log for build
      - `DI1` → loose wire (tap bare tip onto `DGND` = 10 L water meter pulse)
      - `DI4` → loose wire (leave open; hold onto `DGND` during runs = "Pump running")
 - **What we check:** `bench.py status --host 192.168.68.83` shows `3-phase OK: True`, `Selector in AUTO: True`, `Pump running: False`, and tapping `DI1` to `DGND` increments `Water total` by `0.01 m³` (10 L).
-- **Status:** 🔄 In Progress
+- **Status:** ✅ Done (2026-12-25) — confirmed passive dry contacts work directly to `DGND` (`COM` unused); `DI2` (`3-phase OK`), `DI3` (`Selector in AUTO`), and `DI1` (`Water total` jumped to `0.07 m³` on tap) all verified.
 
-### 2D. Controller Safety & Logic Bench Tests (`irrigation-bench.yaml`)
+### 2D. Controller Safety & Logic Bench Tests (`irrigation-bench.yaml`) — 🔄 In Progress
 Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.168.68.83`.
 
 | # | Action | What we check (Expected result) | Status | Notes |
