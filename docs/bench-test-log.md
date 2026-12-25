@@ -100,7 +100,7 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 
 | # | Action | What we check (Expected result) | Status | Notes |
 |---|---|---|---|---|
-| 3.1 | **While IDLE:** set signal generator to `4 mA` and `12 mA`, check `bench.py status` | `4 mA` reads `0.00 bar` (~4000 µA); `12 mA` reads `~5.00 bar` (~12000 µA) on both P1 and P2 | ⬜ Pending | |
+| 3.1 | **While IDLE:** set signal generator to `4 mA` and `12 mA`, check `bench.py status` | `4 mA` reads `0.00 bar` (~4000 µA); `12 mA` reads `~5.00 bar` (~12000 µA) on both P1 and P2 | ✅ Pass | `4 mA`: P1 `3933 µA` (`-0.03 bar`), P2 `3918 µA` (`-0.04 bar`); `12 mA`: P1 `11870 µA` (`4.92 bar`), P2 `11815 µA` (`4.88 bar`) |
 | 3.2 | Set `6 mA` (~1.25 bar) and start a run | Runs normally with no pressure fault | ⬜ Pending | |
 | 3.3 | Turn generator above `9.1 mA` (> 3.2 bar) during a run | Trips `"overpressure on P2"` after 5 s; all relays OFF | ⬜ Pending | |
 | 3.4 | Turn generator below `3.5 mA` during a run | Trips `"pressure sensor P1 fault"` immediately; all relays OFF | ⬜ Pending | |
