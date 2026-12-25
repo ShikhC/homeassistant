@@ -68,13 +68,13 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 | 3 | `run 1 200`, hold `DI4` to `DGND`, do **NOT** tap `DI1` | Fault `"no flow after pump start"` ~30 s after pump relay; both relays OFF; clear with `bench.py clear` | ✅ Pass | `#2 FAULT: no flow after pump start`; relays off cleanly |
 | 4 | `run 1 200`, leave `DI4` **open** | Fault `"pump commanded but not running"` after 10 s; both relays OFF; clear with `clear` | ✅ Pass | `#3 FAULT: pump commanded but not running`; relays off & cleared cleanly |
 | 5a | Start normal run (like #2, a few taps), then stop tapping `DI1` for > 20 s | Fault `"no flow while running"`; both relays OFF; clear with `clear` | ✅ Pass | `#8 FAULT: no flow while running` (entered `running` after 30 s prestart, then tripped cleanly after 20 s no-flow) |
-| 5 | `run 1 200`, hold `DI4`, then **pull `DI2`** (grid lost). Wait, then reconnect `DI2` | Relay 1 OFF immediately, Relay 2 OFF after 5 s, `State` = `waiting for grid`; resumes after 3 min (180 s) when `DI2` restored | ⬜ Pending | |
+| 5 | `run 1 200`, hold `DI4`, then **pull `DI2`** (grid lost). Wait, then reconnect `DI2` | Relay 1 OFF immediately, Relay 2 OFF after 5 s, `State` = `waiting for grid`; resumes after 3 min (180 s) when `DI2` restored | ✅ Pass | Paused for grid cut and auto-resumed cleanly after grid restored (events #9–#10) |
 | 6 | During a run, **pull `DI3`** (selector left AUTO) | Fault `"selector left AUTO during a run"`; relays OFF; reconnect `DI3` and `clear` | ⬜ Pending | |
 | 6a | With `DI3` removed, run `run 1 200` | Refused: `Last rejected command` reports selector not in AUTO | ⬜ Pending | |
 | 7 | Set `Zones at once` = `3`. Run `runs 200 200 200 0 0 0` | Relays 2, 3, 4 click ON **1 s apart**, then Relay 1 (Pump) 3 s later | ⬜ Pending | |
 | 8 | With `Zones at once` = `3`, run `runs 100 100 100 100 0 0` | Zones 1–3 run together; Zone 4 runs alone after they finish (never > 3 valves open) | ⬜ Pending | |
 | 8a | With any fault latched, run `run 1 200` without clearing | Refused: `"fault latched: clear it first"` | ✅ Pass | Tested right after #3: `Last rejected command: fault latched: clear it first`, stayed `idle` |
-| 9 | During a run, press **Stop all** on the web page | All relays OFF immediately, `State` = `idle` | ⬜ Pending | |
+| 9 | During a run, press **Stop all** on the web page | All relays OFF immediately, `State` = `idle` | ✅ Pass | Pressed Stop all on phone after auto-resume → stopped cleanly to `State: idle`, `Fault: none`, `owed: 0` (events #11–#12) |
 | 10 | Unplug 24 V adapter mid-run, plug it back in | Reboots `idle` with all relays OFF; does **not** auto-restart the run | ⬜ Pending | |
 
 ---
