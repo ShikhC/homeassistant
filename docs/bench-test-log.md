@@ -82,8 +82,12 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 ## Phase 3: Analog Input Module (`Waveshare Modbus RTU Analog Input 8CH`) & Farm Build
 
 ### 3A. Wire Analog Module & 4–20 mA Signal Generator — 🔄 In Progress
-- **Instruction:** Unplug 24 V power. Wire analog module `A` → controller `RS485 A+`, `B` → `RS485 B-`, `+` → `24 V +`, `−` → `24 V −`. Wire CH1 and CH2 current loops **in series** with the 4–20 mA signal generator (both channels must carry a valid signal). Re-apply 24 V.
-- **What we check:** Analog module powers on; RS485 RX/TX LEDs blink on controller; `P1 loop current` and `P2 loop current` read valid µA values (no Modbus timeout). *(If no reply, swap `A`/`B` or verify 9600 8N1 address 1 via USB-to-RS485 adapter.)*
+- **Instruction:** Unplug 24 V power.
+  1. Wire analog module `A+` → controller `RS485 A+`, `B-` → `RS485 B-`, `7–36V +` → `24 V +`, `GND` → `24 V −`.
+  2. Set the 4–20 mA signal generator to **active / source** output (nothing else in the bench loop powers the current loop) and leave the factory CH1 & CH2 current jumpers **ON**.
+  3. Wire the series loop: `generator +` → `CH1 AIN+` → `CH1 AIN−` → `CH2 AIN+` → `CH2 AIN−` → `generator −`.
+  4. Re-apply 24 V power.
+- **What we check:** Analog module powers on; RS485 RX/TX LEDs blink; `bench.py status --host 192.168.68.83` prints valid `P1 loop current`, `P2 loop current`, `Pressure before filter`, and `Pressure after filter` (no Modbus timeout). *(If no reply, swap `A`/`B` or verify 9600 8N1 address 1 via USB-to-RS485 adapter.)*
 - **Status:** ⬜ Pending
 
 ### 3B. Flash Farm Firmware (`esphome/irrigation.yaml`) Over LAN
@@ -92,11 +96,11 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 - **Status:** ⬜ Pending
 
 ### 3C. Pressure & RS485 Safety Tests
-Run each check during an active run (`bench.py run 1 200`, `DI4` held, `DI1` tapped):
+Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast taps looks like a burst pipe). Run steps **3.2–3.5 during an active run** (`bench.py run 1 200`, `DI4` held, `DI1` tapped):
 
 | # | Action | What we check (Expected result) | Status | Notes |
 |---|---|---|---|---|
-| 3.1 | Set signal generator to `4 mA` and `12 mA` | `4 mA` reads `0.00 bar`; `12 mA` reads `~5.00 bar` on both P1 and P2 | ⬜ Pending | |
+| 3.1 | **While IDLE:** set signal generator to `4 mA` and `12 mA`, check `bench.py status` | `4 mA` reads `0.00 bar` (~4000 µA); `12 mA` reads `~5.00 bar` (~12000 µA) on both P1 and P2 | ⬜ Pending | |
 | 3.2 | Set `6 mA` (~1.25 bar) and start a run | Runs normally with no pressure fault | ⬜ Pending | |
 | 3.3 | Turn generator above `9.1 mA` (> 3.2 bar) during a run | Trips `"overpressure on P2"` after 5 s; all relays OFF | ⬜ Pending | |
 | 3.4 | Turn generator below `3.5 mA` during a run | Trips `"pressure sensor P1 fault"` immediately; all relays OFF | ⬜ Pending | |
