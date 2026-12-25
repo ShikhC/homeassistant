@@ -25,6 +25,9 @@ esphome:
     priority: -100
     then:
       - lambda: |-
+          // CHSC6540 touch controller on M5Stack Tough: switch to active/IRQ mode.
+          static const uint8_t chsc_init[2] = {0x5A, 0x5A};
+          id(bus_internal).write(0x2E, chsc_init, 2);
           // A fresh, random sequence start, sent once as "no command", so the
           // controller never mistakes the first real press for an old one.
           id(cmd_seq) = random_uint32() % 9000;
@@ -73,15 +76,20 @@ display:
     cs_pin: GPIO5
     dc_pin: GPIO15
     invert_colors: true
+    transform:
+      mirror_x: false
     auto_clear_enabled: false
     update_interval: never
 
 touchscreen:
-  - platform: chsc6x
+  - platform: ft63x6
     id: tough_touch
     i2c_id: bus_internal
-    interrupt_pin: GPIO39
+    address: 0x2E
+    update_interval: 50ms
     display: tough_display
+    on_touch:
+      - lambda: 'ESP_LOGI("touch", "x=%d y=%d", touch.x, touch.y);'
 
 globals:
   - id: cmd_seq
