@@ -81,21 +81,21 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 
 ## Phase 3: Analog Input Module (`Waveshare Modbus RTU Analog Input 8CH`) & Farm Build
 
-### 3A. Wire Analog Module & 4–20 mA Signal Generator — 🔄 In Progress
+### 3A. Wire Analog Module & 4–20 mA Signal Generator — ✅ Done (2026-12-25)
 - **Instruction:** Unplug 24 V power.
-  1. Wire analog module `A+` → controller `RS485 A+`, `B-` → `RS485 B-`, `7–36V +` → `24 V +`, `GND` → `24 V −`.
-  2. Set the 4–20 mA signal generator to **active / source** output (nothing else in the bench loop powers the current loop) and leave the factory CH1 & CH2 current jumpers **ON**.
-  3. Wire the series loop: `generator +` → `CH1 AIN+` → `CH1 AIN−` → `CH2 AIN+` → `CH2 AIN−` → `generator −`.
-  4. Re-apply 24 V power.
-- **What we check:** Analog module powers on; RS485 RX/TX LEDs blink; `bench.py status --host 192.168.68.83` prints valid `P1 loop current`, `P2 loop current`, `Pressure before filter`, and `Pressure after filter` (no Modbus timeout). *(If no reply, swap `A`/`B` or verify 9600 8N1 address 1 via USB-to-RS485 adapter.)*
-- **Status:** ⬜ Pending
+  1. Wire analog module `A+` → controller `RS485 A+`, `B-` → `RS485 B-`, `7~36V` → `24 V +`, `GND` → `24 V −`.
+  2. Wire the **2-wire loop-powered** signal generator (`I+` / `Iout`) in series through differential inputs CH1 & CH2 (factory current jumpers left ON):
+     `24 V + (Analog 7~36V)` → `Generator I+` → `Generator Iout` → `AI1+` → `AI1-` → `AI2+` → `AI2-` → `Analog GND`.
+  3. Re-apply 24 V power and dial generator to `4.0 mA`.
+- **What we check:** Analog module powers on; RS485 RX/TX LEDs blink; `bench.py status --host 192.168.68.83` prints valid `P1 loop current`, `P2 loop current`, `Pressure before filter`, and `Pressure after filter` (no Modbus timeout).
+- **Status:** ✅ Done (2026-12-25) — RS485 worked first try (factory address `1`, `9600 8N1`); at `4.0 mA` idle: `P1 = 3933 µA (-0.03 bar)`, `P2 = 3918 µA (-0.04 bar)`.
 
-### 3B. Flash Farm Firmware (`esphome/irrigation.yaml`) Over LAN
+### 3B. Flash Farm Firmware (`esphome/irrigation.yaml`) Over LAN — ✅ Done (2026-12-25)
 - **Instruction:** Run `esphome upload irrigation.yaml --device 192.168.68.83` (enables pressure checks).
 - **What we check:** OTA upload succeeds; board reconnects at `192.168.68.83` with pressure checks active.
-- **Status:** ⬜ Pending
+- **Status:** ✅ Done (2026-12-25) — OTA flashed in 4.18 s (`irrigation.yaml`, `pressure_checks: true`).
 
-### 3C. Pressure & RS485 Safety Tests
+### 3C. Pressure & RS485 Safety Tests — 🔄 In Progress
 Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast taps looks like a burst pipe). Run steps **3.2–3.5 during an active run** (`bench.py run 1 200`, `DI4` held, `DI1` tapped):
 
 | # | Action | What we check (Expected result) | Status | Notes |
