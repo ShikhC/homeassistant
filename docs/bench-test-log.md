@@ -103,7 +103,7 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 | 3.1 | **While IDLE:** set signal generator to `4 mA` and `12 mA`, check `bench.py status` | `4 mA` reads `0.00 bar` (~4000 µA); `12 mA` reads `~5.00 bar` (~12000 µA) on both P1 and P2 | ✅ Pass | `4 mA`: P1 `3933 µA` (`-0.03 bar`), P2 `3918 µA` (`-0.04 bar`); `12 mA`: P1 `11870 µA` (`4.92 bar`), P2 `11815 µA` (`4.88 bar`) |
 | 3.2 | Set `6 mA` (~1.25 bar) and start a run | Runs normally with no pressure fault | ✅ Pass | `P1 = 1.20 bar`, `P2 = 1.18 bar`; completed cleanly (`#1 all zones done`, `Fault: none`) |
 | 3.3 | Turn generator above `9.1 mA` (> 3.2 bar) during a run | Trips `"overpressure on P2"` after 5 s; all relays OFF | ✅ Pass | At `10 mA` (`3.63 bar`): `#2 FAULT: overpressure on P2`; all relays OFF & cleared cleanly |
-| 3.4 | Turn generator below `3.5 mA` during a run | Trips `"pressure sensor P1 fault"` immediately; all relays OFF | ⬜ Pending | |
+| 3.4 | Turn generator below `3.5 mA` during a run | Trips `"pressure sensor P1 fault"` immediately; all relays OFF | ✅ Pass | At `0 µA`: `#3 FAULT: pressure sensor P1 fault (wire or sensor)` tripped immediately; cleared cleanly |
 | 3.5 | Unplug RS485 `A`/`B` wires during a run | Trips `"no reply from the analog module"` after 10 s; all relays OFF | ⬜ Pending | |
 
 ---
