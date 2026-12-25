@@ -95,7 +95,7 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 - **What we check:** OTA upload succeeds; board reconnects at `192.168.68.83` with pressure checks active.
 - **Status:** ✅ Done (2026-12-25) — OTA flashed in 4.18 s (`irrigation.yaml`, `pressure_checks: true`).
 
-### 3C. Pressure & RS485 Safety Tests — 🔄 In Progress
+### 3C. Pressure & RS485 Safety Tests — ✅ Done (2026-12-25)
 Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast taps looks like a burst pipe). Run steps **3.2–3.5 during an active run** (`bench.py run 1 200`, `DI4` held, `DI1` tapped):
 
 | # | Action | What we check (Expected result) | Status | Notes |
@@ -104,7 +104,7 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 | 3.2 | Set `6 mA` (~1.25 bar) and start a run | Runs normally with no pressure fault | ✅ Pass | `P1 = 1.20 bar`, `P2 = 1.18 bar`; completed cleanly (`#1 all zones done`, `Fault: none`) |
 | 3.3 | Turn generator above `9.1 mA` (> 3.2 bar) during a run | Trips `"overpressure on P2"` after 5 s; all relays OFF | ✅ Pass | At `10 mA` (`3.63 bar`): `#2 FAULT: overpressure on P2`; all relays OFF & cleared cleanly |
 | 3.4 | Turn generator below `3.5 mA` during a run | Trips `"pressure sensor P1 fault"` immediately; all relays OFF | ✅ Pass | At `0 µA`: `#3 FAULT: pressure sensor P1 fault (wire or sensor)` tripped immediately; cleared cleanly |
-| 3.5 | Unplug RS485 `A`/`B` wires during a run | Trips `"no reply from the analog module"` after 10 s; all relays OFF | ⬜ Pending | |
+| 3.5 | Unplug RS485 `A`/`B` wires during a run | Trips `"no reply from the analog module"` after 10 s; all relays OFF | ✅ Pass | Unplugged RS485 > 10 s: `#5 FAULT: no reply from the analog module (RS485)` tripped cleanly & cleared |
 
 ---
 
@@ -112,7 +112,7 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 
 | Step | Instruction | What we check | Status | Notes |
 |---|---|---|---|---|
-| 4.1 | Install WCH `CH343SER` driver (if needed), plug M5Stack Tough via USB-C, confirm home Wi-Fi in `secrets.yaml`, flash `esphome/irrigation-screen.yaml` | Upload succeeds; COM port recognized | ⬜ Pending | |
+| 4.1 | Install WCH `CH343SER` driver (if needed), plug M5Stack Tough via USB-C, confirm home Wi-Fi in `secrets.yaml`, flash `esphome/irrigation-screen.yaml` | Upload succeeds; COM port recognized | 🔄 In Progress | |
 | 4.2 | Inspect booted screen & swipe all 6 pages (`Status`, `Water`, `Zones`, `Run`, `Fertigation`, `Power`) | Screen lights up (AXP192 OK), touch responds, `Status` shows live controller state (not `"No link to controller"`) | ⬜ Pending | |
 | 4.3 | On `Run` page: pick a zone + amount + **Confirm run**; then hold **STOP** for 2 s | Controller starts the run via encrypted UDP; holding STOP halts everything | ⬜ Pending | |
 | 4.4 | Assemble M5Stack Scale Kit under a stiff board and connect to Tough Port A. Record `Fertiliser tank raw` empty and with 10 kg (10 × 1 L water bottles); update `scale_raw_empty` / `scale_raw_ref` / `scale_ref_kg` in `irrigation-screen.yaml`, re-flash, test **Tare** | Empty reads `~0.0 kg`, 10 kg reads `~10.0 kg`, Tare zeroes cleanly *(swap `scale_dout`/`scale_clk` if reading nothing)* | ⬜ Pending | |
