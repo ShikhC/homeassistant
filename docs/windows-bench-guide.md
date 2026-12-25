@@ -283,11 +283,16 @@ esphome run irrigation-screen.yaml --device COM6
 esphome run irrigation.yaml --device irrigation.local
 ```
 
-3. Test with the signal generator. The pressure checks only run during a
-   run, so start one each time as in B5 step 2 (`bench.py run 1 200`, DI4
-   bridged, meter button pressed):
-   - 4 mA shows 0 bar and 12 mA about 5 bar on both pressures (4–20 mA is
-     0–10 bar);
+3. Set the signal generator to its **active / source** output: the module
+   only measures the current, nothing in the loop powers it. Loop: generator
+   + → CH1 AIN+ → CH1 AIN− → CH2 AIN+ → CH2 AIN− → generator −. Leave the
+   CH1 and CH2 current jumpers on (they're on from the factory).
+4. Check the readings **idle** (no run): `bench.py status` shows the loop
+   currents and pressures. 4 mA shows 0 bar and 12 mA about 5 bar on both
+   (4–20 mA is 0–10 bar). Don't do the 4 mA check during a run: 0 bar with
+   fast meter taps looks like a burst pipe and trips "burst" after 30 s.
+5. The pressure trips only run during a run, so start one each time as in B5
+   step 2 (`bench.py run 1 200`, DI4 bridged, meter button pressed):
    - set 6 mA (1.25 bar) and start a run: it runs normally;
    - turn it up past 3.2 bar (about 9.1 mA): fault "overpressure on P2"
      after 5 s;
@@ -295,7 +300,7 @@ esphome run irrigation.yaml --device irrigation.local
      first; both see the same signal);
    - unplug the RS485 wires during a run: fault "no reply from the analog
      module" after 10 s.
-4. If the module never answers: swap A and B. If it still doesn't, plug the
+6. If the module never answers: swap A and B. If it still doesn't, plug the
    **USB to RS485 (B)** adapter into the laptop and read the module's
    address and baud rate with a free Modbus tool (QModMaster or Modbus
    Poll's trial). Expected: address 1, 9600 baud, 8N1.

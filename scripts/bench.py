@@ -24,7 +24,8 @@ from aioesphomeapi import APIClient
 
 SECRETS = pathlib.Path(__file__).resolve().parent.parent / "esphome" / "secrets.yaml"
 SHOW = ("State", "Fault", "Last event", "Last rejected command", "3-phase OK", "Selector in AUTO",
-        "Pump running", "Overload or E-STOP tripped", "Water flow", "Water total", "Zone 1 water owed")
+        "Pump running", "Overload or E-STOP tripped", "Water flow", "Water total", "Zone 1 water owed",
+        "P1 loop current", "P2 loop current", "Pressure before filter", "Pressure after filter")
 
 
 def api_key():
