@@ -25,6 +25,11 @@ esphome:
     priority: -100
     then:
       - lambda: |-
+          // M5Stack Tough backlight: set LDO2=3.0V, LDO3=3.3V (reg 0x28) and ensure LDO2/LDO3/DCDC3 enabled.
+          static const uint8_t bl_ldo[2] = {0x28, 0xCF};
+          id(bus_internal).write(0x34, bl_ldo, 2);
+          static const uint8_t bl_dcdc3[2] = {0x27, 0x60};
+          id(bus_internal).write(0x34, bl_dcdc3, 2);
           // CHSC6540 touch controller on M5Stack Tough: switch to active/IRQ mode.
           static const uint8_t chsc_init[2] = {0x5A, 0x5A};
           id(bus_internal).write(0x2E, chsc_init, 2);
@@ -72,10 +77,10 @@ spi:
 display:
   - platform: ili9xxx
     id: tough_display
-    model: ILI9342
+    model: M5STACK
     cs_pin: GPIO5
     dc_pin: GPIO15
-    invert_colors: true
+    invert_colors: false
     transform:
       mirror_x: false
     auto_clear_enabled: false
@@ -88,8 +93,6 @@ touchscreen:
     address: 0x2E
     update_interval: 50ms
     display: tough_display
-    on_touch:
-      - lambda: 'ESP_LOGI("touch", "x=%d y=%d", touch.x, touch.y);'
 
 globals:
   - id: cmd_seq
@@ -211,11 +214,20 @@ script:
           id(screen_cmd).publish_state(irr::encode_cmd(id(cmd_seq), op, zone, preset));
   - id: show_run_summary
     then:
+      - lambda: |-
+          lv_obj_t *zb[6] = {id(btn_z1), id(btn_z2), id(btn_z3), id(btn_z4), id(btn_z5), id(btn_z6)};
+          for (int i = 0; i < 6; i++)
+            lv_obj_set_style_bg_color(zb[i], lv_color_hex(id(sel_zone) == i + 1 ? 0xEF6C00 : 0x455A64), LV_PART_MAIN);
+          lv_obj_t *pb[4] = {id(btn_p1), id(btn_p2), id(btn_p3), id(btn_p4)};
+          for (int i = 0; i < 4; i++)
+            lv_obj_set_style_bg_color(pb[i], lv_color_hex(id(sel_preset) == i + 1 ? 0xEF6C00 : 0x455A64), LV_PART_MAIN);
       - lvgl.label.update:
           id: lbl_run_summary
           text: !lambda |-
             int z = id(sel_zone), p = id(sel_preset);
-            if (z == 0 || p == 0) return std::string("Pick a zone and an amount");
+            if (z == 0 && p == 0) return std::string("Pick a zone and an amount");
+            if (z > 0 && p == 0) return "Zone " + std::to_string(z) + " selected - pick an amount";
+            if (z == 0 && p > 0) return std::to_string((int) irr::LITRE_PRESETS[p - 1]) + " L selected - pick a zone";
             float litres = irr::LITRE_PRESETS[p - 1];
             esphome::sensor::Sensor *exp[6] = {id(c_exp1), id(c_exp2), id(c_exp3), id(c_exp4), id(c_exp5), id(c_exp6)};
             float f = exp[z - 1]->has_state() ? exp[z - 1]->state : 0;
@@ -249,11 +261,14 @@ lvgl:
       - button:
           id: btn_stop
           align: BOTTOM_RIGHT
-          width: 90
+          x: -4
+          y: -4
+          width: 118
           height: 36
+          pad_all: 4
           bg_color: 0xB00020
           widgets:
-            - label: {text: "STOP (hold)", align: CENTER, styles: small}
+            - label: {text: "STOP (hold)", align: CENTER, styles: small, text_color: 0xFFFFFF}
           on_long_press:
             - script.execute: {id: send_cmd, op: 1, zone: 0, preset: 0}
             - lvgl.page.show: page_status
@@ -277,7 +292,7 @@ lvgl:
             border_width: 0
             radius: 0
             widgets:
-              - label: {id: lbl_state, align: CENTER, styles: big, text: "Waiting for controller"}
+              - label: {id: lbl_state, align: CENTER, styles: big, text_color: 0xFFFFFF, text: "Waiting"}
         - label: {id: lbl_status_zones, x: 8, y: 72, styles: mid, text: ""}
         - label: {id: lbl_status_flow, x: 8, y: 104, styles: mid, text: ""}
         - label: {id: lbl_status_p2, x: 8, y: 134, styles: mid, text: ""}
@@ -310,12 +325,12 @@ lvgl:
             pad_all: 2
             layout: {type: FLEX, flex_flow: ROW, flex_align_main: SPACE_EVENLY}
             widgets:
-              - button: {width: 46, height: 38, widgets: [{label: {text: "1", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 1;"}, script.execute: show_run_summary]}
-              - button: {width: 46, height: 38, widgets: [{label: {text: "2", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 2;"}, script.execute: show_run_summary]}
-              - button: {width: 46, height: 38, widgets: [{label: {text: "3", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 3;"}, script.execute: show_run_summary]}
-              - button: {width: 46, height: 38, widgets: [{label: {text: "4", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 4;"}, script.execute: show_run_summary]}
-              - button: {width: 46, height: 38, widgets: [{label: {text: "5", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 5;"}, script.execute: show_run_summary]}
-              - button: {width: 46, height: 38, widgets: [{label: {text: "6", align: CENTER}}], on_click: [{lambda: "id(sel_zone) = 6;"}, script.execute: show_run_summary]}
+              - button: {id: btn_z1, width: 46, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "1", align: CENTER, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_zone) = 1;"}, script.execute: show_run_summary]}
+              - button: {id: btn_z2, width: 46, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "2", align: CENTER, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_zone) = 2;"}, script.execute: show_run_summary]}
+              - button: {id: btn_z3, width: 46, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "3", align: CENTER, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_zone) = 3;"}, script.execute: show_run_summary]}
+              - button: {id: btn_z4, width: 46, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "4", align: CENTER, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_zone) = 4;"}, script.execute: show_run_summary]}
+              - button: {id: btn_z5, width: 46, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "5", align: CENTER, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_zone) = 5;"}, script.execute: show_run_summary]}
+              - button: {id: btn_z6, width: 46, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "6", align: CENTER, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_zone) = 6;"}, script.execute: show_run_summary]}
         - obj:
             x: 4
             y: 72
@@ -325,10 +340,10 @@ lvgl:
             pad_all: 2
             layout: {type: FLEX, flex_flow: ROW, flex_align_main: SPACE_EVENLY}
             widgets:
-              - button: {width: 70, height: 38, widgets: [{label: {text: "500 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 1;"}, script.execute: show_run_summary]}
-              - button: {width: 70, height: 38, widgets: [{label: {text: "1000 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 2;"}, script.execute: show_run_summary]}
-              - button: {width: 70, height: 38, widgets: [{label: {text: "2000 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 3;"}, script.execute: show_run_summary]}
-              - button: {width: 70, height: 38, widgets: [{label: {text: "5000 L", align: CENTER, styles: small}}], on_click: [{lambda: "id(sel_preset) = 4;"}, script.execute: show_run_summary]}
+              - button: {id: btn_p1, width: 70, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "500 L", align: CENTER, styles: small, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_preset) = 1;"}, script.execute: show_run_summary]}
+              - button: {id: btn_p2, width: 70, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "1000 L", align: CENTER, styles: small, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_preset) = 2;"}, script.execute: show_run_summary]}
+              - button: {id: btn_p3, width: 70, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "2000 L", align: CENTER, styles: small, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_preset) = 3;"}, script.execute: show_run_summary]}
+              - button: {id: btn_p4, width: 70, height: 38, bg_color: 0x455A64, widgets: [{label: {text: "5000 L", align: CENTER, styles: small, text_color: 0xFFFFFF}}], on_click: [{lambda: "id(sel_preset) = 4;"}, script.execute: show_run_summary]}
         - label: {id: lbl_run_summary, x: 8, y: 124, styles: small, text: "Pick a zone and an amount"}
         - button:
             x: 8
@@ -337,7 +352,7 @@ lvgl:
             height: 36
             bg_color: 0x1B7F3A
             widgets:
-              - label: {text: "Confirm run", align: CENTER, styles: small}
+              - label: {text: "Confirm run", align: CENTER, styles: small, text_color: 0xFFFFFF}
             on_click:
               - if:
                   condition:
