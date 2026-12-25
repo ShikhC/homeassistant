@@ -112,8 +112,8 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 
 | Step | Instruction | What we check | Status | Notes |
 |---|---|---|---|---|
-| 4.1 | Install WCH `CH343SER` driver (if needed), plug M5Stack Tough via USB-C, confirm home Wi-Fi in `secrets.yaml`, flash `esphome/irrigation-screen.yaml` | Upload succeeds; COM port recognized | 🔄 In Progress | |
-| 4.2 | Inspect booted screen & swipe all 6 pages (`Status`, `Water`, `Zones`, `Run`, `Fertigation`, `Power`) | Screen lights up (AXP192 OK), touch responds, `Status` shows live controller state (not `"No link to controller"`) | ⬜ Pending | |
+| 4.1 | Install WCH `CH343SER` driver (if needed), plug M5Stack Tough via USB-C, confirm home Wi-Fi in `secrets.yaml`, flash `esphome/irrigation-screen.yaml` | Upload succeeds; COM port recognized | ✅ Done | Recognized on `COM4` (`CH9102`, MAC `8c:4f:00:9a:94:54`); flashed cleanly; `AXP192` (`0x34`, Brightness=1.0), `ILI9342`, `CHSC6X` (`0x2E`), and Wi-Fi `Ziggo6253633` initialized |
+| 4.2 | Inspect booted screen & swipe all 6 pages (`Status`, `Water`, `Zones`, `Run`, `Fertigation`, `Power`) | Screen lights up (AXP192 OK), touch responds, `Status` shows live controller state (not `"No link to controller"`) | 🔄 In Progress | |
 | 4.3 | On `Run` page: pick a zone + amount + **Confirm run**; then hold **STOP** for 2 s | Controller starts the run via encrypted UDP; holding STOP halts everything | ⬜ Pending | |
 | 4.4 | Assemble M5Stack Scale Kit under a stiff board and connect to Tough Port A. Record `Fertiliser tank raw` empty and with 10 kg (10 × 1 L water bottles); update `scale_raw_empty` / `scale_raw_ref` / `scale_ref_kg` in `irrigation-screen.yaml`, re-flash, test **Tare** | Empty reads `~0.0 kg`, 10 kg reads `~10.0 kg`, Tare zeroes cleanly *(swap `scale_dout`/`scale_clk` if reading nothing)* | ⬜ Pending | |
 | 4.5 | **Before packing:** update `wifi_ssid` / `wifi_password` in `secrets.yaml` to the **farm Wi-Fi** and re-flash `irrigation-screen.yaml` | Screen compiled & flashed with farm Wi-Fi credentials | ⬜ Pending | |
