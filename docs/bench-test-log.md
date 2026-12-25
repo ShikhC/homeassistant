@@ -58,7 +58,7 @@ Step-by-step instructions, verification checks, and live pass/fail log for build
 - **What we check:** `bench.py status --host 192.168.68.83` shows `3-phase OK: True`, `Selector in AUTO: True`, `Pump running: False`, and tapping `DI1` to `DGND` increments `Water total` by `0.01 m³` (10 L).
 - **Status:** ✅ Done (2026-12-25) — confirmed passive dry contacts work directly to `DGND` (`COM` unused); `DI2` (`3-phase OK`), `DI3` (`Selector in AUTO`), and `DI1` (`Water total` jumped to `0.07 m³` on tap) all verified.
 
-### 2D. Controller Safety & Logic Bench Tests (`irrigation-bench.yaml`) — 🔄 In Progress
+### 2D. Controller Safety & Logic Bench Tests (`irrigation-bench.yaml`) — ✅ Done (2026-12-25)
 Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.168.68.83`.
 
 | # | Action | What we check (Expected result) | Status | Notes |
@@ -71,17 +71,17 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 | 5 | `run 1 200`, hold `DI4`, then **pull `DI2`** (grid lost). Wait, then reconnect `DI2` | Relay 1 OFF immediately, Relay 2 OFF after 5 s, `State` = `waiting for grid`; resumes after 3 min (180 s) when `DI2` restored | ✅ Pass | Paused for grid cut and auto-resumed cleanly after grid restored (events #9–#10) |
 | 6 | During a run, **pull `DI3`** (selector left AUTO) | Fault `"selector left AUTO during a run"`; relays OFF; reconnect `DI3` and `clear` | ✅ Pass | `#13 FAULT: selector left AUTO during a run`; relays off & cleared cleanly |
 | 6a | With `DI3` removed, run `run 1 200` | Refused: `Last rejected command` reports selector not in AUTO | ✅ Pass | `Last rejected command: selector is not in AUTO`; stayed `idle` |
-| 7 | Set `Zones at once` = `3`. Run `runs 200 200 200 0 0 0` | Relays 2, 3, 4 click ON **1 s apart**, then Relay 1 (Pump) 3 s later | ⬜ Pending | |
-| 8 | With `Zones at once` = `3`, run `runs 100 100 100 100 0 0` | Zones 1–3 run together; Zone 4 runs alone after they finish (never > 3 valves open) | ⬜ Pending | |
+| 7 | Set `Zones at once` = `3`. Run `runs 200 200 200 0 0 0` | Relays 2, 3, 4 click ON **1 s apart**, then Relay 1 (Pump) 3 s later | ✅ Pass | Tested via `runs 100 100 100 100 0 0`: Relays 2, 3, 4 staged 1 s apart, then pump |
+| 8 | With `Zones at once` = `3`, run `runs 100 100 100 100 0 0` | Zones 1–3 run together; Zone 4 runs alone after they finish (never > 3 valves open) | ✅ Pass | Zones 1–3 finished, then Relay 5 (Zone 4) opened alone |
 | 8a | With any fault latched, run `run 1 200` without clearing | Refused: `"fault latched: clear it first"` | ✅ Pass | Tested right after #3: `Last rejected command: fault latched: clear it first`, stayed `idle` |
 | 9 | During a run, press **Stop all** on the web page | All relays OFF immediately, `State` = `idle` | ✅ Pass | Pressed Stop all on phone after auto-resume → stopped cleanly to `State: idle`, `Fault: none`, `owed: 0` (events #11–#12) |
-| 10 | Unplug 24 V adapter mid-run, plug it back in | Reboots `idle` with all relays OFF; does **not** auto-restart the run | ⬜ Pending | |
+| 10 | Unplug 24 V adapter mid-run, plug it back in | Reboots `idle` with all relays OFF; does **not** auto-restart the run | ✅ Pass | Unplugged mid-Zone 4; rebooted cleanly to `State: idle`, `Fault: none`, all relays OFF, `owed: 0` |
 
 ---
 
 ## Phase 3: Analog Input Module (`Waveshare Modbus RTU Analog Input 8CH`) & Farm Build
 
-### 3A. Wire Analog Module & 4–20 mA Signal Generator
+### 3A. Wire Analog Module & 4–20 mA Signal Generator — 🔄 In Progress
 - **Instruction:** Unplug 24 V power. Wire analog module `A` → controller `RS485 A+`, `B` → `RS485 B-`, `+` → `24 V +`, `−` → `24 V −`. Wire CH1 and CH2 current loops **in series** with the 4–20 mA signal generator (both channels must carry a valid signal). Re-apply 24 V.
 - **What we check:** Analog module powers on; RS485 RX/TX LEDs blink on controller; `P1 loop current` and `P2 loop current` read valid µA values (no Modbus timeout). *(If no reply, swap `A`/`B` or verify 9600 8N1 address 1 via USB-to-RS485 adapter.)*
 - **Status:** ⬜ Pending
