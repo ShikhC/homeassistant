@@ -1,0 +1,143 @@
+# Netherlands Bench-Test Checklist & Live Log
+
+Step-by-step instructions, verification checks, and live pass/fail log for building, flashing, and bench-testing all hardware in the Netherlands before the February 2027 India trip.
+
+**Reference docs:** `docs/windows-bench-guide.md`, `docs/india-trip-plan.md`, `esphome/README.md`, `docs/superpowers/specs/2026-12-12-drip-irrigation-design.md`.
+
+**Safety rule (all bench steps):** Use **only 24 V DC bench power** (or 5 V USB / 3.3 V FT232 as stated). **Never** connect 230 V mains on the bench; keep the 24 V AC transformer in its box.
+
+---
+
+## Bench Environment Record
+
+| Item | Value |
+|---|---|
+| Host OS | Windows (PowerShell) |
+| Repo path | `D:\Antigravity\homeassistant` |
+| Python | 3.14.0 |
+| ESPHome venv | `D:\esphome-venv` (`esphome==2026.11.3`) |
+| Toolchain / build caches | `D:\esphome-cache` (`idf`, `esphome`, `arduino8266`, `pio-ccache`) and `D:\pio` *(moved off `C:` due to low free space)* |
+| Controller board | Waveshare ESP32-S3-ETH-8DI-8RO (`COM3` over USB-C) |
+| Controller MAC / LAN IP | `28:84:85:3B:E0:67` / `192.168.68.83` *(use `http://192.168.68.83:80` on Windows browsers so HTTPS auto-upgrade doesn't cause `ERR_CONNECTION_REFUSED`)* |
+| Secrets file | `esphome/secrets.yaml` (git-ignored — back up to password manager!) |
+
+---
+
+## Phase 1: Windows Laptop & ESPHome Setup
+
+| Step | Instruction | What we check | Status | Notes |
+|---|---|---|---|---|
+| 1.1 | Verify Python, Git, Windows Long Paths (`LongPathsEnabled=1`), PowerShell `RemoteSigned` | All present and enabled | ✅ Done | Python 3.14.0, Git 2.24.1, LongPaths=1 |
+| 1.2 | Verify `esphome/secrets.yaml` has all 9 required keys | All keys populated (no `REPLACE_ME`) | ✅ Done | All 9 keys present (`irrigation_web_username` is `admin`) |
+| 1.3 | Create `D:\esphome-venv`, redirect ESPHome/IDF/PlatformIO caches to `D:\`, install `esphome==2026.11.3` | `esphome config irrigation-bench.yaml` prints `Configuration is valid!` | ✅ Done | Passed |
+| 1.4 | First compile of `esphome/irrigation-bench.yaml` (downloads ESP-IDF 5.5.6 toolchain) | Ends with `Successfully compiled program.` | ✅ Done | RAM 21.0%, Flash 7.5% |
+
+---
+
+## Phase 2: Pump-Room Controller (`Waveshare ESP32-S3-ETH-8DI-8RO`) — Bench Build
+
+### 2A. USB-C Flash (`irrigation-bench.yaml`)
+- **Instruction:** Plug **only** the USB-C data cable from the Waveshare board into the Windows PC (24 V unplugged, terminals empty). Detect COM port and run `esphome upload irrigation-bench.yaml --device COM3`.
+- **What we check:** Upload hash verified; boot log shows `PCA9554` at `0x20` (`Warning: 0, Error: 0`), `PCF85063` RTC at `0x51`, and `W5500` Ethernet initialized.
+- **Status:** ✅ Done (2026-12-23) — flashed cleanly on `COM3`; all onboard chips detected with 0 errors.
+
+### 2B. 24 V Bench Power & Ethernet
+- **Instruction:** Unplug USB-C. Wire 24 V 2 A bench adapter's `+ / −` barrel screw attachment to the Waveshare `7–36V` (`+` / `−`) screw terminals using two short wires (verify `+24 V` polarity with multimeter first). Connect Cat6 cable to home router LAN port and plug in the 24 V adapter.
+- **What we check:** Board `PWR` LED on, Ethernet link LEDs blinking, IP discovered on LAN (`192.168.68.83`), `scripts/bench.py status --host 192.168.68.83` returns `State: idle, Fault: none`, web UI loads at `http://192.168.68.83:80` (or on phone).
+- **Status:** ✅ Done (2026-12-25) — IP `192.168.68.83`, API status live, web UI verified on phone & port 80 open on Windows.
+
+### 2C. Digital Input (`DI1`–`DI4`) Wiring & Single-Wire Check
+- **Terminal strip (bottom to top on board):** `COM`, `DGND`, `DI1`, `DI2`, `DI3`, `DI4`, `DI5`, `DI6`, `DI7`, `DI8`.
+- **Instruction:**
+  1. **5-second check:** Connect one short wire between `DGND` and `DI2` while watching `http://192.168.68.83` (or run `bench.py status`). Confirm `3-phase OK` turns `ON`. *(If it stays `OFF`, stop and check `COM` jumpering before wiring the rest.)*
+  2. **Wire all 4 test inputs:**
+     - `DI2` ↔ `DGND` ("3-phase OK" — easy to pull out for test #5)
+     - `DI3` ↔ `DGND` ("Selector in AUTO" — easy to pull out for test #6)
+     - `DI1` → loose wire (tap bare tip onto `DGND` = 10 L water meter pulse)
+     - `DI4` → loose wire (leave open; hold onto `DGND` during runs = "Pump running")
+- **What we check:** `bench.py status --host 192.168.68.83` shows `3-phase OK: True`, `Selector in AUTO: True`, `Pump running: False`, and tapping `DI1` to `DGND` increments `Water total` by `0.01 m³` (10 L).
+- **Status:** 🔄 In Progress
+
+### 2D. Controller Safety & Logic Bench Tests (`irrigation-bench.yaml`)
+Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.168.68.83`.
+
+| # | Action | What we check (Expected result) | Status | Notes |
+|---|---|---|---|---|
+| 1 | Set `Zones at once` = `1` on web page. Run `bench.py run 1 200` | Relay 2 (Zone 1) clicks ON first; Relay 1 (Pump) clicks ON **3 s later** | ⬜ Pending | |
+| 2 | Within 10 s of pump relay, hold `DI4` to `DGND`. Tap `DI1` to `DGND` ~every 5 s (20 taps = 200 L) | Each tap adds 10 L; at 200 L Relay 1 turns OFF first, Relay 2 turns OFF **5 s later**; `State` returns to `idle` | ⬜ Pending | |
+| 3 | `run 1 200`, hold `DI4` to `DGND`, do **NOT** tap `DI1` | Fault `"no flow after pump start"` ~30 s after pump relay; both relays OFF; clear with `bench.py clear` | ⬜ Pending | |
+| 4 | `run 1 200`, leave `DI4` **open** | Fault `"pump commanded but not running"` after 10 s; both relays OFF; clear with `clear` | ⬜ Pending | |
+| 5a | Start normal run (like #2, a few taps), then stop tapping `DI1` for > 20 s | Fault `"no flow while running"`; both relays OFF; clear with `clear` | ⬜ Pending | |
+| 5 | `run 1 200`, hold `DI4`, then **pull `DI2`** (grid lost). Wait, then reconnect `DI2` | Relay 1 OFF immediately, Relay 2 OFF after 5 s, `State` = `waiting for grid`; resumes after 3 min (180 s) when `DI2` restored | ⬜ Pending | |
+| 6 | During a run, **pull `DI3`** (selector left AUTO) | Fault `"selector left AUTO during a run"`; relays OFF; reconnect `DI3` and `clear` | ⬜ Pending | |
+| 6a | With `DI3` removed, run `run 1 200` | Refused: `Last rejected command` reports selector not in AUTO | ⬜ Pending | |
+| 7 | Set `Zones at once` = `3`. Run `runs 200 200 200 0 0 0` | Relays 2, 3, 4 click ON **1 s apart**, then Relay 1 (Pump) 3 s later | ⬜ Pending | |
+| 8 | With `Zones at once` = `3`, run `runs 100 100 100 100 0 0` | Zones 1–3 run together; Zone 4 runs alone after they finish (never > 3 valves open) | ⬜ Pending | |
+| 8a | With any fault latched, run `run 1 200` without clearing | Refused: `"fault latched: clear it first"` | ⬜ Pending | |
+| 9 | During a run, press **Stop all** on the web page | All relays OFF immediately, `State` = `idle` | ⬜ Pending | |
+| 10 | Unplug 24 V adapter mid-run, plug it back in | Reboots `idle` with all relays OFF; does **not** auto-restart the run | ⬜ Pending | |
+
+---
+
+## Phase 3: Analog Input Module (`Waveshare Modbus RTU Analog Input 8CH`) & Farm Build
+
+### 3A. Wire Analog Module & 4–20 mA Signal Generator
+- **Instruction:** Unplug 24 V power. Wire analog module `A` → controller `RS485 A+`, `B` → `RS485 B-`, `+` → `24 V +`, `−` → `24 V −`. Wire CH1 and CH2 current loops **in series** with the 4–20 mA signal generator (both channels must carry a valid signal). Re-apply 24 V.
+- **What we check:** Analog module powers on; RS485 RX/TX LEDs blink on controller; `P1 loop current` and `P2 loop current` read valid µA values (no Modbus timeout). *(If no reply, swap `A`/`B` or verify 9600 8N1 address 1 via USB-to-RS485 adapter.)*
+- **Status:** ⬜ Pending
+
+### 3B. Flash Farm Firmware (`esphome/irrigation.yaml`) Over LAN
+- **Instruction:** Run `esphome upload irrigation.yaml --device 192.168.68.83` (enables pressure checks).
+- **What we check:** OTA upload succeeds; board reconnects at `192.168.68.83` with pressure checks active.
+- **Status:** ⬜ Pending
+
+### 3C. Pressure & RS485 Safety Tests
+Run each check during an active run (`bench.py run 1 200`, `DI4` held, `DI1` tapped):
+
+| # | Action | What we check (Expected result) | Status | Notes |
+|---|---|---|---|---|
+| 3.1 | Set signal generator to `4 mA` and `12 mA` | `4 mA` reads `0.00 bar`; `12 mA` reads `~5.00 bar` on both P1 and P2 | ⬜ Pending | |
+| 3.2 | Set `6 mA` (~1.25 bar) and start a run | Runs normally with no pressure fault | ⬜ Pending | |
+| 3.3 | Turn generator above `9.1 mA` (> 3.2 bar) during a run | Trips `"overpressure on P2"` after 5 s; all relays OFF | ⬜ Pending | |
+| 3.4 | Turn generator below `3.5 mA` during a run | Trips `"pressure sensor P1 fault"` immediately; all relays OFF | ⬜ Pending | |
+| 3.5 | Unplug RS485 `A`/`B` wires during a run | Trips `"no reply from the analog module"` after 10 s; all relays OFF | ⬜ Pending | |
+
+---
+
+## Phase 4: Pump-Room Screen (`M5Stack Tough`) + Fertiliser Scale Kit
+
+| Step | Instruction | What we check | Status | Notes |
+|---|---|---|---|---|
+| 4.1 | Install WCH `CH343SER` driver (if needed), plug M5Stack Tough via USB-C, confirm home Wi-Fi in `secrets.yaml`, flash `esphome/irrigation-screen.yaml` | Upload succeeds; COM port recognized | ⬜ Pending | |
+| 4.2 | Inspect booted screen & swipe all 6 pages (`Status`, `Water`, `Zones`, `Run`, `Fertigation`, `Power`) | Screen lights up (AXP192 OK), touch responds, `Status` shows live controller state (not `"No link to controller"`) | ⬜ Pending | |
+| 4.3 | On `Run` page: pick a zone + amount + **Confirm run**; then hold **STOP** for 2 s | Controller starts the run via encrypted UDP; holding STOP halts everything | ⬜ Pending | |
+| 4.4 | Assemble M5Stack Scale Kit under a stiff board and connect to Tough Port A. Record `Fertiliser tank raw` empty and with 10 kg (10 × 1 L water bottles); update `scale_raw_empty` / `scale_raw_ref` / `scale_ref_kg` in `irrigation-screen.yaml`, re-flash, test **Tare** | Empty reads `~0.0 kg`, 10 kg reads `~10.0 kg`, Tare zeroes cleanly *(swap `scale_dout`/`scale_clk` if reading nothing)* | ⬜ Pending | |
+| 4.5 | **Before packing:** update `wifi_ssid` / `wifi_password` in `secrets.yaml` to the **farm Wi-Fi** and re-flash `irrigation-screen.yaml` | Screen compiled & flashed with farm Wi-Fi credentials | ⬜ Pending | |
+
+---
+
+## Phase 5: Storage Fan Relays (`2 × Sonoff 4CH Pro R3`)
+
+| Step | Instruction | What we check | Status | Notes |
+|---|---|---|---|---|
+| 5.1 | Write ESPHome configs for `storage_fans_a` and `storage_fans_b` in `esphome/` | `esphome config` passes for both | ⬜ Pending | |
+| 5.2 | **Safety:** Disconnect 230 V completely. Set FT232 jumper strictly to **3.3 V** (never 5 V!). Wire `3.3V`, `GND`, `TX↔RX`, `RX↔TX`, hold onboard button while powering to enter flash mode, flash `storage_fans_a` and `storage_fans_b` | Both flash cleanly, connect to Wi-Fi, and all 4 relays click from each device's web page | ⬜ Pending | |
+| 5.3 | **Before packing:** verify both have **farm Wi-Fi** credentials flashed | Ready for HA adoption on site | ⬜ Pending | |
+
+---
+
+## Phase 6: SenseCAP LoRaWAN Kit (`M2 Gateway` + `S2108` Soil Sensor)
+
+| Step | Instruction | What we check | Status | Notes |
+|---|---|---|---|---|
+| 6.1 | Power on SenseCAP M2 gateway (EU868 hardware) and open its local web UI | Confirm the gateway accepts the **`IN865`** frequency plan *(verify while still returnable!)* | ⬜ Pending | |
+| 6.2 | Configure `S2108` via SenseCAP Mate app to **`IN865`** (5–10 min test uplink) and register it on the M2 gateway's built-in ChirpStack Local Network Server | Gateway receives `S2108` soil moisture, temperature, and EC uplinks locally over `IN865` and publishes MQTT payload | ⬜ Pending | |
+
+---
+
+## Phase 7: Pre-Build 24 V Panel & Final Pre-Trip Checks
+
+| Step | Instruction | What we check | Status | Notes |
+|---|---|---|---|---|
+| 7.1 | Mount & wire 24 V side inside the Noark PHS 36T enclosure (Mean Well HDR-60-24, Vemer TMC 40/24 + WAGO 2002-1611 fuse terminal with 2 A time-lag fuse, Finder relay, Waveshare controller, analog module, WAGO 2002-1201 terminals with `a`/`b` jumpers) | Every wire ferruled and labelled to match spec I/O map; continuity & polarity verified | ⬜ Pending | |
+| 7.2 | Back up `esphome/secrets.yaml` to password manager; install HA Companion app + Tailscale on all phones; check packing list in `docs/india-trip-plan.md` | All pre-trip items ticked off | ⬜ Pending | |
