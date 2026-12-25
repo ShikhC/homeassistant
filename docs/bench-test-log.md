@@ -63,8 +63,8 @@ Run with `D:\esphome-venv\Scripts\python.exe scripts\bench.py <cmd> --host 192.1
 
 | # | Action | What we check (Expected result) | Status | Notes |
 |---|---|---|---|---|
-| 1 | Set `Zones at once` = `1` on web page. Run `bench.py run 1 200` | Relay 2 (Zone 1) clicks ON first; Relay 1 (Pump) clicks ON **3 s later** | ⬜ Pending | |
-| 2 | Within 10 s of pump relay, hold `DI4` to `DGND`. Tap `DI1` to `DGND` ~every 5 s (20 taps = 200 L) | Each tap adds 10 L; at 200 L Relay 1 turns OFF first, Relay 2 turns OFF **5 s later**; `State` returns to `idle` | ⬜ Pending | |
+| 1 | Set `Zones at once` = `1` on web page. Run `bench.py run 1 200` | Relay 2 (Zone 1) clicks ON first; Relay 1 (Pump) clicks ON **3 s later** | ✅ Pass | Entered `opening valves`, staged relays cleanly |
+| 2 | Within 10 s of pump relay, hold `DI4` to `DGND`. Tap `DI1` to `DGND` ~every 5 s (20 taps = 200 L) | Each tap adds 10 L; at 200 L Relay 1 turns OFF first, Relay 2 turns OFF **5 s later**; `State` returns to `idle` | ✅ Pass | `Last event: #1 all zones done`, `Fault: none`, `Water total: 0.14 → 0.39 m³` (hand-wire taps register multiple pulses per touch; `owed` refreshes every 5 s) |
 | 3 | `run 1 200`, hold `DI4` to `DGND`, do **NOT** tap `DI1` | Fault `"no flow after pump start"` ~30 s after pump relay; both relays OFF; clear with `bench.py clear` | ⬜ Pending | |
 | 4 | `run 1 200`, leave `DI4` **open** | Fault `"pump commanded but not running"` after 10 s; both relays OFF; clear with `clear` | ⬜ Pending | |
 | 5a | Start normal run (like #2, a few taps), then stop tapping `DI1` for > 20 s | Fault `"no flow while running"`; both relays OFF; clear with `clear` | ⬜ Pending | |
