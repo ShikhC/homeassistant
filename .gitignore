@@ -13,3 +13,6 @@ exports/
 esphome/secrets.yaml
 esphome/.esphome/
 addons/farm_app/data/
+android/farm_app/.gradle/
+android/farm_app/build/
+android/farm_app/app/build/

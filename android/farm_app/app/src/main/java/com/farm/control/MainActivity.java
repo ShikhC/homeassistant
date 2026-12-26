@@ -25,6 +25,9 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -47,7 +50,7 @@ public class MainActivity extends AppCompatActivity {
 
     // Default URLs (user can change anytime in the Servers dialog)
     private static final String DEFAULT_LOCAL_URL = "http://192.168.68.82:8099";
-    private static final String DEFAULT_REMOTE_URL = "http://homeassistant.tail0b5409.ts.net:8099";
+    private static final String DEFAULT_REMOTE_URL = "http://100.73.41.80:8099";
 
     private WebView webView;
     private View overlayBox;
@@ -67,6 +70,13 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
+        View rootLayout = findViewById(R.id.root_layout);
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         webView = findViewById(R.id.webview);
         overlayBox = findViewById(R.id.overlay_box);
