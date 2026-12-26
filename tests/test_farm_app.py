@@ -43,6 +43,9 @@ def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
 
 
 def test_pwa_shell_assets_served(client: TestClient):
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["ok"] is True
     for path in ("/", "/manifest.json", "/sw.js", "/static/styles.css", "/static/charts.js", "/static/app.js", "/static/icon.svg"):
         r = client.get(path)
         assert r.status_code == 200, f"Missing static asset: {path}"

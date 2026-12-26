@@ -160,6 +160,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db = db
     app.state.ha = bridge
 
+    # ---------- Health Check (for Android APK local/Tailscale auto-fallback) ----------
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "app": "farm_control",
+            "mode": "demo" if cfg.demo_mode else "ha",
+            "ha_connected": bridge.connected,
+        }
+
     # ---------- Auth Endpoints ----------
 
     @app.post("/api/auth/login")
