@@ -12,3 +12,4 @@ exports/
 .DS_Store
 esphome/secrets.yaml
 esphome/.esphome/
+addons/farm_app/data/

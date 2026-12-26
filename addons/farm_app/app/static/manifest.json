@@ -1,0 +1,17 @@
+{
+  "name": "Farm Irrigation & Fertigation",
+  "short_name": "Farm Control",
+  "description": "Role-based drip irrigation, fertigation ledger, and soil analytics for Moradabad farm",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f5132",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

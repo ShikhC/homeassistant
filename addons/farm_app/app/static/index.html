@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f5132" />
+  <title>Farm Control — Irrigation & Fertigation</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+  <!-- Login View -->
+  <section id="login-view" class="login-wrap">
+    <div class="login-card">
+      <div class="login-logo">
+        <img src="/static/icon.svg" alt="Farm icon" />
+        <div>
+          <h1>Farm Control</h1>
+          <p>Moradabad Irrigation &amp; Fertigation</p>
+        </div>
+      </div>
+      <form id="login-form">
+        <label class="field-label" for="login-username">Username</label>
+        <input id="login-username" type="text" autocomplete="username" placeholder="e.g. admin" required />
+
+        <label class="field-label" for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="Enter password" required />
+
+        <div id="login-error" class="error-text hidden"></div>
+
+        <button type="submit" class="btn btn-primary btn-block" style="margin-top:16px">
+          Sign In
+        </button>
+      </form>
+      <p class="muted" style="margin-top:14px;font-size:0.78rem;">
+        Tip: On your phone browser, tap <strong>Add to Home Screen</strong> to install this as a standalone Farm App.
+      </p>
+    </div>
+  </section>
+
+  <!-- Main Authenticated App Shell -->
+  <div id="app-shell" class="hidden">
+    <header class="app-header">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="Farm" />
+        <div>
+          <div class="brand-title">Farm Control</div>
+          <div id="header-ha-status" class="brand-sub">Connecting...</div>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" id="desktop-nav">
+        <button data-tab="now" class="active">Now</button>
+        <button data-tab="control" data-roles="admin,controller,caretaker">Control</button>
+        <button data-tab="charts">Charts</button>
+        <button data-tab="settings" data-roles="admin,controller">Settings</button>
+        <button data-tab="account">Account</button>
+      </nav>
+
+      <div class="header-right">
+        <span id="mode-badge" class="mode-badge">DEMO</span>
+        <span id="role-pill" class="role-pill">USER</span>
+      </div>
+    </header>
+
+    <main class="main-content">
+
+      <!-- TAB 1: NOW (Live Dashboard) -->
+      <section id="tab-now" class="tab-panel">
+        <div id="fault-banner" class="fault-banner hidden">
+          <div>
+            <strong>FAULT LATCHED:</strong> <span id="fault-text"></span>
+          </div>
+          <button id="btn-clear-fault-top" class="btn btn-danger btn-sm hidden">Clear Fault</button>
+        </div>
+
+        <div id="stop-bar" class="stop-bar hidden">
+          <button id="btn-stop-all" class="btn btn-stop-big">STOP ALL IRRIGATION &amp; PUMP</button>
+        </div>
+
+        <div id="state-banner" class="state-banner">
+          <div>
+            <div class="state-label">Controller State</div>
+            <div id="live-state" class="state-value">--</div>
+            <div id="live-last-event" class="state-sub">--</div>
+          </div>
+          <div style="text-align:right">
+            <div class="state-label">Water Today</div>
+            <div class="state-value" style="font-size:1.25rem"><span id="live-water-today">0</span> m³</div>
+            <div class="state-sub">Target <span id="live-daily-target">0</span> L</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Live Hydraulics &amp; Tank</h2>
+          <div class="grid-3">
+            <div class="metric-box">
+              <div class="metric-label">P1 Before Filter</div>
+              <div class="metric-val"><span id="m-p1">--</span><span class="metric-unit">bar</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">P2 After Filter</div>
+              <div class="metric-val"><span id="m-p2">--</span><span class="metric-unit">bar</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Filter ΔP</div>
+              <div class="metric-val"><span id="m-dp">--</span><span class="metric-unit">bar</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Water Flow</div>
+              <div class="metric-val"><span id="m-flow">--</span><span class="metric-unit">m³/h</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Fert Tank Weight</div>
+              <div class="metric-val"><span id="m-tank">--</span><span class="metric-unit">kg</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Fert Valve</div>
+              <div class="metric-val" id="m-fert-valve">CLOSED</div>
+            </div>
+          </div>
+          <div class="pill-row" id="hw-pills"></div>
+        </div>
+
+        <div class="card">
+          <h2>Zones <span id="zones-scope-note" class="muted"></span></h2>
+          <div id="zones-grid" class="grid-6"></div>
+        </div>
+
+        <div class="card">
+          <h2>Live Soil Readings</h2>
+          <div class="grid-3">
+            <div class="metric-box">
+              <div class="metric-label">MS01 Moisture</div>
+              <div class="metric-val"><span id="soil-ms01">--</span><span class="metric-unit">%</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">S2108 Moisture (<span id="soil-s2108-zone">Z1</span>)</div>
+              <div class="metric-val"><span id="soil-s2108-m">--</span><span class="metric-unit">%</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">S2108 Temp</div>
+              <div class="metric-val"><span id="soil-s2108-t">--</span><span class="metric-unit">°C</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">S2108 Soil EC</div>
+              <div class="metric-val"><span id="soil-s2108-ec">--</span><span class="metric-unit">dS/m</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">S2108 Pore EC</div>
+              <div class="metric-val"><span id="soil-s2108-pec">--</span><span class="metric-unit">dS/m</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CONTROL (Admin, Controller, Caretaker) -->
+      <section id="tab-control" class="tab-panel hidden">
+        <div class="card">
+          <h2>Irrigate Zones</h2>
+          <label class="field-label">Select Zone(s)</label>
+          <div id="run-zone-chips" class="chip-group"></div>
+
+          <label class="field-label">Litres per Zone</label>
+          <div class="chip-group" id="run-litre-presets">
+            <button type="button" class="chip" data-litres="500">500 L</button>
+            <button type="button" class="chip selected-green" data-litres="1000">1,000 L</button>
+            <button type="button" class="chip" data-litres="2000">2,000 L</button>
+            <button type="button" class="chip" data-litres="5000">5,000 L</button>
+          </div>
+          <input id="run-litres-input" type="number" min="10" max="50000" step="50" value="1000" />
+
+          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+            <button id="btn-start-run" type="button" class="btn btn-primary">Start Irrigation</button>
+            <button id="btn-stop-ctrl" type="button" class="btn btn-danger">STOP ALL</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Fertigate Zones (Logged to Ledger)</h2>
+          <label class="field-label">Select Zone(s)</label>
+          <div id="fert-zone-chips" class="chip-group"></div>
+
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="fert-type-select">Fertiliser Type</label>
+              <select id="fert-type-select"></select>
+            </div>
+            <div>
+              <label class="field-label" for="fert-kg-input">Target Dose (kg)</label>
+              <input id="fert-kg-input" type="number" min="0.1" max="100" step="0.1" value="2.5" />
+            </div>
+            <div>
+              <label class="field-label" for="fert-water-input">Carrier Water / Zone (L)</label>
+              <input id="fert-water-input" type="number" min="0" max="50000" step="100" value="1000" />
+            </div>
+            <div>
+              <label class="field-label" for="fert-maxmin-input">Max Time Cap (min)</label>
+              <input id="fert-maxmin-input" type="number" min="1" max="120" step="1" value="20" />
+            </div>
+          </div>
+
+          <label class="field-label" for="fert-notes-input">Notes (optional)</label>
+          <input id="fert-notes-input" type="text" maxlength="300" placeholder="e.g. Morning bloom feed, tank refilled" />
+
+          <button id="btn-start-fert" type="button" class="btn btn-accent" style="margin-top:12px">
+            Start &amp; Log Fertigation
+          </button>
+        </div>
+
+        <div class="card">
+          <h2>S2108 Soil Spot-Check Tagging</h2>
+          <p class="muted" style="margin-top:0">
+            Move the portable S2108 probe to a zone, select the zone below, and tap Log Reading. Leave value fields blank to capture the live S2108 reading automatically.
+          </p>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="spot-zone">Zone</label>
+              <select id="spot-zone">
+                <option value="1">Zone 1</option>
+                <option value="2">Zone 2</option>
+                <option value="3">Zone 3</option>
+                <option value="4">Zone 4</option>
+                <option value="5">Zone 5</option>
+                <option value="6">Zone 6</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="spot-moisture">Moisture % (optional)</label>
+              <input id="spot-moisture" type="number" step="0.1" placeholder="Live S2108" />
+            </div>
+            <div>
+              <label class="field-label" for="spot-temp">Temp °C (optional)</label>
+              <input id="spot-temp" type="number" step="0.1" placeholder="Live S2108" />
+            </div>
+            <div>
+              <label class="field-label" for="spot-ec">Soil EC dS/m (optional)</label>
+              <input id="spot-ec" type="number" step="0.01" placeholder="Live S2108" />
+            </div>
+          </div>
+          <button id="btn-log-spot" type="button" class="btn btn-primary" style="margin-top:12px">
+            Tag &amp; Log Soil Spot-Check
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 3: CHARTS & LEDGERS -->
+      <section id="tab-charts" class="tab-panel hidden">
+        <div class="card">
+          <h2>Analytics Filter</h2>
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+            <div>
+              <div class="muted" style="font-size:0.74rem;margin-bottom:4px">SCOPE</div>
+              <div id="chart-scope-chips" class="chip-group" style="margin:0"></div>
+            </div>
+            <div>
+              <div class="muted" style="font-size:0.74rem;margin-bottom:4px">PERIOD</div>
+              <div id="chart-days-chips" class="chip-group" style="margin:0">
+                <button type="button" class="chip" data-days="7">7d</button>
+                <button type="button" class="chip selected-green" data-days="30">30d</button>
+                <button type="button" class="chip" data-days="90">90d</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-3" style="margin-top:14px">
+            <div class="metric-box">
+              <div class="metric-label">Total Water Delivered</div>
+              <div class="metric-val"><span id="kpi-water">0</span><span class="metric-unit">L</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Total Fertiliser Used</div>
+              <div class="metric-val"><span id="kpi-fert">0</span><span class="metric-unit">kg</span></div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Fertigation Runs</div>
+              <div class="metric-val" id="kpi-fert-runs">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Water Delivered (L / day)</h2>
+          <div id="chart-water" class="chart-box"></div>
+          <div id="water-zone-breakdown" class="bar-breakdown"></div>
+        </div>
+
+        <div class="card">
+          <h2>Fertigation by Type (kg)</h2>
+          <div id="chart-fert" class="chart-box"></div>
+          <div id="fert-type-breakdown" class="bar-breakdown"></div>
+        </div>
+
+        <div class="card">
+          <h2>Fertigation Ledger</h2>
+          <input id="fert-search" type="text" placeholder="Filter by fertiliser type, user, zone, or notes..." style="margin-bottom:10px" />
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Zones</th>
+                  <th>Fertiliser</th>
+                  <th>Target / Actual</th>
+                  <th>By</th>
+                  <th>Source</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody id="fert-ledger-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Soil Moisture (%)</h2>
+          <div id="chart-soil-moisture" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <h2>Soil Temperature (°C)</h2>
+          <div id="chart-soil-temp" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <h2>Soil EC (dS/m)</h2>
+          <div id="chart-soil-ec" class="chart-box"></div>
+          <h3 style="margin-top:14px">Latest Reading per Zone</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th>Source</th>
+                  <th>Moisture</th>
+                  <th>Temp</th>
+                  <th>Soil EC</th>
+                  <th>Pore EC</th>
+                  <th>Updated</th>
+                </tr>
+              </thead>
+              <tbody id="soil-latest-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS & ADMIN (Admin + Controller subset) -->
+      <section id="tab-settings" class="tab-panel hidden">
+        <!-- Admin-only: Pump Kill Switch & Faults -->
+        <div id="sec-admin-hw" class="card hidden">
+          <h2>7.5 hp Pump Kill Switch &amp; Fault Control (Admin)</h2>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button id="btn-kill-on" class="btn btn-primary">Allow 7.5 hp Pump</button>
+            <button id="btn-kill-off" class="btn btn-danger">Kill 7.5 hp Pump (Lock Off)</button>
+            <button id="btn-clear-fault-admin" class="btn btn-accent">Clear Latched Fault</button>
+          </div>
+        </div>
+
+        <!-- Admin + Controller: Schedule -->
+        <div id="sec-schedule" class="card hidden">
+          <h2>Daily Schedule &amp; May-Peak Litres</h2>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="sched-enabled">Schedule Status</label>
+              <select id="sched-enabled">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="sched-time">Start Time</label>
+              <input id="sched-time" type="time" value="05:30" />
+            </div>
+            <div>
+              <label class="field-label" for="sched-rain">Rain Skip (mm)</label>
+              <input id="sched-rain" type="number" min="0" max="100" step="1" value="10" />
+            </div>
+          </div>
+          <label class="field-label">Zone May-Peak Litres (Z1–Z6)</label>
+          <div class="grid-6" id="sched-zone-inputs"></div>
+          <button id="btn-save-schedule" class="btn btn-primary" style="margin-top:12px">Save Schedule</button>
+        </div>
+
+        <!-- Admin-only: Safety Limits -->
+        <div id="sec-safety" class="card hidden">
+          <h2>Hardware Safety Limits (Admin)</h2>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="safe-zones">Zones at Once (1–3)</label>
+              <input id="safe-zones" type="number" min="1" max="3" value="2" />
+            </div>
+            <div>
+              <label class="field-label" for="safe-overp">Overpressure Trip (bar)</label>
+              <input id="safe-overp" type="number" min="1" max="6" step="0.1" value="3.2" />
+            </div>
+            <div>
+              <label class="field-label" for="safe-lowp">Burst Low Pressure (bar)</label>
+              <input id="safe-lowp" type="number" min="0" max="3" step="0.1" value="0.5" />
+            </div>
+            <div>
+              <label class="field-label" for="safe-noflow">No-Flow Trip (s)</label>
+              <input id="safe-noflow" type="number" min="10" max="120" value="20" />
+            </div>
+            <div>
+              <label class="field-label" for="safe-resume">Grid Resume Delay (s)</label>
+              <input id="safe-resume" type="number" min="60" max="600" value="180" />
+            </div>
+            <div>
+              <label class="field-label" for="safe-fallback">Fallback Litres / Zone</label>
+              <input id="safe-fallback" type="number" min="0" max="100000" step="100" value="2000" />
+            </div>
+          </div>
+          <button id="btn-save-safety" class="btn btn-accent" style="margin-top:12px">Update Safety Limits</button>
+        </div>
+
+        <!-- Admin-only: Fertiliser Catalog -->
+        <div id="sec-ferts" class="card hidden">
+          <h2>Fertiliser Catalog (Admin)</h2>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="new-fert-name">New Fertiliser Name</label>
+              <input id="new-fert-name" type="text" placeholder="e.g. Humic Acid or Boron 20%" />
+            </div>
+            <div>
+              <label class="field-label" for="new-fert-desc">Description</label>
+              <input id="new-fert-desc" type="text" placeholder="Short crop purpose" />
+            </div>
+          </div>
+          <button id="btn-add-fert" class="btn btn-primary btn-sm" style="margin-top:10px;margin-bottom:12px">
+            + Add Fertiliser Type
+          </button>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Description</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="fert-catalog-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Admin-only: Users & Roles -->
+        <div id="sec-users" class="card hidden">
+          <h2>Users &amp; Roles (Admin)</h2>
+          <form id="create-user-form" style="margin-bottom:14px">
+            <div class="form-row">
+              <div>
+                <label class="field-label" for="nu-username">Username</label>
+                <input id="nu-username" type="text" required placeholder="e.g. ramesh" />
+              </div>
+              <div>
+                <label class="field-label" for="nu-display">Display Name</label>
+                <input id="nu-display" type="text" required placeholder="e.g. Ramesh (Caretaker)" />
+              </div>
+              <div>
+                <label class="field-label" for="nu-role">Role</label>
+                <select id="nu-role">
+                  <option value="caretaker">Caretaker (Run/Stop/Fertigate)</option>
+                  <option value="controller">Controller (+ Schedule &amp; Audit)</option>
+                  <option value="viewer">Viewer / Tenant (Read-only Zones)</option>
+                  <option value="admin">Admin (Full Access)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="nu-password">Initial Password</label>
+                <input id="nu-password" type="password" minlength="6" required placeholder="Min 6 chars" />
+              </div>
+            </div>
+            <div id="nu-zones-wrap" class="hidden">
+              <label class="field-label">Allowed Zones (for Viewer role)</label>
+              <div id="nu-zone-chips" class="chip-group"></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px">+ Create User</button>
+          </form>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Zones</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Admin + Controller: Audit Log -->
+        <div id="sec-audit" class="card hidden">
+          <h2>Audit Log <button id="btn-refresh-audit" class="btn btn-ghost btn-sm">Refresh</button></h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time (UTC)</th>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Action</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: ACCOUNT -->
+      <section id="tab-account" class="tab-panel hidden">
+        <div class="card">
+          <h2>My Account</h2>
+          <p><strong>Name:</strong> <span id="acc-name">--</span></p>
+          <p><strong>Username:</strong> <span id="acc-username">--</span></p>
+          <p><strong>Role:</strong> <span id="acc-role">--</span></p>
+          <p><strong>Visible Zones:</strong> <span id="acc-zones">--</span></p>
+          <p class="muted" id="acc-perms"></p>
+        </div>
+
+        <div class="card">
+          <h2>Change Password</h2>
+          <form id="change-pw-form">
+            <label class="field-label" for="pw-current">Current Password</label>
+            <input id="pw-current" type="password" required />
+            <label class="field-label" for="pw-new">New Password (min 6 chars)</label>
+            <input id="pw-new" type="password" minlength="6" required />
+            <button type="submit" class="btn btn-primary" style="margin-top:12px">Update Password</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <button id="btn-logout" class="btn btn-danger btn-block">Sign Out</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="bottom-nav" id="bottom-nav">
+      <button data-tab="now" class="active"><span class="nav-ico">●</span><span>Now</span></button>
+      <button data-tab="control" data-roles="admin,controller,caretaker"><span class="nav-ico">▶</span><span>Control</span></button>
+      <button data-tab="charts"><span class="nav-ico">▤</span><span>Charts</span></button>
+      <button data-tab="settings" data-roles="admin,controller"><span class="nav-ico">⚙</span><span>Settings</span></button>
+      <button data-tab="account"><span class="nav-ico">◉</span><span>Account</span></button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

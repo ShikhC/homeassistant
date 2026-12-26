@@ -1,0 +1,25 @@
+name: "Farm Irrigation & Fertigation App"
+version: "1.0.0"
+slug: "farm_app"
+description: "Role-based mobile PWA (Admin, Controller, Caretaker, Viewer) for drip irrigation, fertigation ledger, and soil analytics."
+arch:
+  - amd64
+  - aarch64
+  - armv7
+startup: services
+boot: auto
+init: false
+homeassistant_api: true
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: "Farm Control PWA Web Interface"
+webui: "http://[HOST]:[PORT:8099]"
+options:
+  admin_user: "admin"
+  admin_password: "changeme123"
+  poll_interval_s: 5
+schema:
+  admin_user: str
+  admin_password: password
+  poll_interval_s: "int(2,60)"

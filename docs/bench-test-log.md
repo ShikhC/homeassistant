@@ -139,6 +139,18 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 
 ---
 
+## Phase 6B: Farm Role-Based App (`addons/farm_app/` — PWA + HA Local Add-on)
+
+| Step | Instruction | What we check | Status | Notes |
+|---|---|---|---|---|
+| 6B.1 | Build FastAPI backend (`addons/farm_app/app/`) with SQLite WAL ledgers (`water_log`, `fertigation_log`, `soil_log`, `audit_log`), editable fertiliser catalog, PBKDF2-SHA256 + HMAC session auth, 4 server-enforced roles (`admin`, `controller`, `caretaker`, `viewer` with per-zone scoping), and async Home Assistant REST bridge with Demo Mode fallback | Clean module structure; Bearer + HttpOnly cookie auth; zero secrets in repo | ✅ Done (2026-12-26) | `addons/farm_app/data/` added to `.gitignore` |
+| 6B.2 | Build 100% offline-ready mobile PWA (`addons/farm_app/app/static/`): zero external CDN dependencies, custom SVG charts for Water (L/day), Fertigation by fertiliser type (kg) + searchable ledger, Soil Moisture (%), Soil Temp (°C), Soil EC (dS/m), role-aware tabs (`Now`, `Control`, `Charts`, `Settings`, `Account`) | Installable via "Add to Home Screen"; Overall Farm & Zone 1–6 filtering | ✅ Done (2026-12-26) | Works offline on rural farm Wi-Fi |
+| 6B.3 | Package for both Moradabad HAOS Local Add-on (`config.yaml`, `Dockerfile`, `run.sh`) and UGREEN NAS Docker (`docker-compose.yml`, `README.md`) | `yamllint addons/farm_app` passes with 0 errors | ✅ Done (2026-12-26) | Auto-uses `SUPERVISOR_TOKEN` on HAOS; `HA_URL` + `HA_TOKEN` on NAS Docker |
+| 6B.4 | Run automated RBAC, zone-isolation, fertiliser catalog, and password tests (`tests/test_farm_app.py`) | All 5 test suites pass; strict `403` enforcement verified across all 4 roles | ✅ Done (2026-12-26) | 5/5 passed in `.venv` (`pytest -v tests/test_farm_app.py`) |
+| 6B.5 | Connect Farm App to NAS test Home Assistant instance (`HA_URL` + `HA_TOKEN`) & verify live telemetry + control | Status badge shows `HA LIVE`; live irrigation/fertigation commands trigger controller | ⬜ Pending | Currently runnable in Demo Mode at `http://localhost:8099` (`admin` / `farmadmin123`) |
+
+---
+
 ## Phase 7: Pre-Build 24 V Panel & Final Pre-Trip Checks
 
 | Step | Instruction | What we check | Status | Notes |
