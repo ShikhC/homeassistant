@@ -1,0 +1,49 @@
+# SenseCAP S2108 LoRaWAN 3-in-1 Soil Sensor (Moisture, Temperature, EC)
+# Decoded by addons/chirpstack/s2108-decoder.js and published over MQTT by
+# the SenseCAP M2 Gateway (Local Network Server / ChirpStack v4).
+
+input_select:
+  s2108_zone:
+    name: S2108 Current Zone
+    icon: mdi:map-marker
+    options:
+      - "Zone 1"
+      - "Zone 2"
+      - "Zone 3"
+      - "Zone 4"
+      - "Zone 5"
+      - "Zone 6"
+
+mqtt:
+  sensor:
+    - name: "S2108 Soil Temperature"
+      unique_id: s2108_soil_temperature
+      state_topic: "application/+/device/2cf7f1c064900807/event/up"
+      value_template: "{{ value_json.object.soil_temp_c | default(none) }}"
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+
+    - name: "S2108 Soil Moisture"
+      unique_id: s2108_soil_moisture
+      state_topic: "application/+/device/2cf7f1c064900807/event/up"
+      value_template: "{{ value_json.object.soil_moisture_pct | default(none) }}"
+      unit_of_measurement: "%"
+      device_class: moisture
+      state_class: measurement
+
+    - name: "S2108 Soil EC"
+      unique_id: s2108_soil_ec
+      state_topic: "application/+/device/2cf7f1c064900807/event/up"
+      value_template: "{{ value_json.object.soil_ec_ds_m | default(none) }}"
+      unit_of_measurement: "dS/m"
+      icon: mdi:flash-outline
+      state_class: measurement
+
+    - name: "S2108 Pore EC"
+      unique_id: s2108_pore_ec
+      state_topic: "application/+/device/2cf7f1c064900807/event/up"
+      value_template: "{{ value_json.object.pore_ec_ds_m | default(none) }}"
+      unit_of_measurement: "dS/m"
+      icon: mdi:water-percent
+      state_class: measurement

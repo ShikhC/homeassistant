@@ -18,13 +18,13 @@ An installable, offline-ready mobile web app (PWA) for everyone on the farm. It 
 
 ---
 
-## Mode 1: Home Assistant OS Local Add-on (Moradabad HP ProDesk)
+## Mode 1: Home Assistant OS Local App (Moradabad HP ProDesk / HAOS VM)
 
-1. Copy `addons/farm_app` to `/addons/local/farm_app` on HAOS (or pull the repo via `scripts/apply.sh`).
-2. In Home Assistant: **Settings → Add-ons → Add-on Store → ⋮ → Check for updates**.
-3. Under **Local add-ons**, open **Farm Irrigation & Fertigation App** → **Install**.
+1. Copy `addons/farm_app` to `/local_apps/farm_app` on HAOS 2026.2+ (or `/addons/local/farm_app` on older HAOS).
+2. In Home Assistant: **Settings → Apps → Install app → ⋮ → Check for updates** (or run `ha store reload` in Terminal & SSH).
+3. Under **Local apps**, open **Farm Irrigation & Fertigation App** → **Install**.
 4. In the **Configuration** tab, set your `admin_user` and `admin_password`, then click **Start**.
-5. No HA token is needed — the add-on automatically authenticates with Home Assistant using `SUPERVISOR_TOKEN`.
+5. No HA token is needed — the app automatically authenticates with Home Assistant using `SUPERVISOR_TOKEN`.
 6. Open `http://<ha-ip>:8099` on any phone on farm Wi-Fi.
 
 ---
