@@ -134,8 +134,8 @@ Check step **3.1 while IDLE** (do not run 4 mA during a run — 0 bar with fast 
 
 | Step | Instruction | What we check | Status | Notes |
 |---|---|---|---|---|
-| 6.1 | Power on SenseCAP M2 gateway (EU868 hardware) and open its local web UI | Confirm the gateway accepts the **`IN865`** frequency plan *(verify while still returnable!)* | ⬜ Pending | |
-| 6.2 | Configure `S2108` via SenseCAP Mate app to **`IN865`** (5–10 min test uplink) and register it on the M2 gateway's built-in ChirpStack Local Network Server | Gateway receives `S2108` soil moisture, temperature, and EC uplinks locally over `IN865` and publishes MQTT payload | ⬜ Pending | |
+| 6.1 | Power on SenseCAP M2 gateway (EU868 hardware) and open its local web UI | Confirm the gateway accepts the **`IN865`** frequency plan *(verify while still returnable!)* | ✅ Done | Gateway IP `192.168.68.59` (EUI `2CF7F1108090000E`, MAC `2C-F7-F1-20-03-BF`): accepted **Channel Plan = India (IN865)** and **Mode = Local Network Server (ChirpStack)** at `http://192.168.68.59:8080` |
+| 6.2 | Configure `S2108` via SenseCAP Mate app to **`IN865`** (5–10 min test uplink) and register it on the M2 gateway's built-in ChirpStack Local Network Server | Gateway receives `S2108` soil moisture, temperature, and EC uplinks locally over `IN865` and publishes MQTT payload | 🔄 In Progress | |
 
 ---
 
