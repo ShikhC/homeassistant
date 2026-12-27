@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f5132" />
+  <meta name="theme-color" content="#0b0e14" />
   <title>Farm Control — Living Irrigation &amp; Fertigation</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
@@ -53,14 +53,6 @@
         </div>
       </div>
 
-      <nav class="desktop-nav" id="desktop-nav">
-        <button data-tab="now" class="active">Farm</button>
-        <button data-tab="control" data-roles="admin,controller,caretaker">Control</button>
-        <button data-tab="charts">Charts</button>
-        <button data-tab="settings" data-roles="admin,controller">Settings</button>
-        <button data-tab="account">Account</button>
-      </nav>
-
       <div class="header-right">
         <select id="view-as-select" class="view-as-select hidden" title="Assume another role view"></select>
         <span id="mode-badge" class="mode-badge">DEMO</span>
@@ -74,7 +66,64 @@
       <button id="btn-exit-view-as" type="button" class="btn btn-accent btn-sm">Back to Admin</button>
     </div>
 
-    <main class="main-content">
+    <div class="app-body">
+      <!-- Desktop / Web Left Sidebar Navigation with Subcategories -->
+      <aside id="sidebar-nav" class="sidebar-nav" aria-label="Primary navigation">
+        <div class="sidebar-section-label">Operations</div>
+        <div class="sidebar-group">
+          <button type="button" class="side-link active" data-tab="now">
+            <span class="side-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg></span>
+            <span>Farm Overview</span>
+          </button>
+        </div>
+
+        <div class="sidebar-group" data-roles="admin,controller,caretaker">
+          <button type="button" class="side-link" data-tab="control">
+            <span class="side-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
+            <span>Control</span>
+          </button>
+          <div class="side-sublist" data-sublist-for="control">
+            <button type="button" class="side-sublink active" data-tab="control" data-subtab="run">Run Builder</button>
+            <button type="button" class="side-sublink" data-tab="control" data-subtab="soil">Soil Spot-Check</button>
+          </div>
+        </div>
+
+        <div class="sidebar-group">
+          <button type="button" class="side-link" data-tab="charts">
+            <span class="side-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg></span>
+            <span>Analytics</span>
+          </button>
+          <div class="side-sublist" data-sublist-for="charts">
+            <button type="button" class="side-sublink active" data-tab="charts" data-subtab="water">Water Delivery</button>
+            <button type="button" class="side-sublink" data-tab="charts" data-subtab="fertigation">Fertigation Ledger</button>
+            <button type="button" class="side-sublink" data-tab="charts" data-subtab="soil">Soil Telemetry</button>
+          </div>
+        </div>
+
+        <div class="sidebar-section-label">Administration</div>
+        <div class="sidebar-group" data-roles="admin,controller">
+          <button type="button" class="side-link" data-tab="settings">
+            <span class="side-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+            <span>Settings</span>
+          </button>
+          <div class="side-sublist" data-sublist-for="settings">
+            <button type="button" class="side-sublink active" data-tab="settings" data-subtab="crops" data-roles="admin,controller">Crops &amp; Schedules</button>
+            <button type="button" class="side-sublink" data-tab="settings" data-subtab="schedule" data-roles="admin,controller">Schedule &amp; Pump</button>
+            <button type="button" class="side-sublink" data-tab="settings" data-subtab="zones" data-roles="admin">Zones &amp; Sky</button>
+            <button type="button" class="side-sublink" data-tab="settings" data-subtab="catalog" data-roles="admin">Catalog &amp; Users</button>
+            <button type="button" class="side-sublink" data-tab="settings" data-subtab="audit" data-roles="admin,controller">Audit Log</button>
+          </div>
+        </div>
+
+        <div class="sidebar-group">
+          <button type="button" class="side-link" data-tab="account">
+            <span class="side-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+            <span>Account</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-content">
 
       <!-- TAB 1: NARRATIVE FARM HOME -->
       <section id="tab-now" class="tab-panel">
@@ -83,7 +132,7 @@
         <div id="weather-strip" class="weather-strip" role="button" tabindex="0">
           <div class="weather-strip-top">
             <div class="weather-summary-left">
-              <span id="wx-ico" class="weather-ico">⛅</span>
+              <span id="wx-ico" class="weather-ico" aria-hidden="true"></span>
               <div>
                 <div>
                   <span id="wx-temp" class="weather-temp">--°C</span>
@@ -196,6 +245,12 @@
 
       <!-- TAB 2: CONTROL (Admin, Controller, Caretaker) -->
       <section id="tab-control" class="tab-panel hidden">
+        <div class="subtab-bar" data-subbar="control">
+          <button type="button" class="subtab-btn active" data-tab="control" data-subtab="run">Run Builder</button>
+          <button type="button" class="subtab-btn" data-tab="control" data-subtab="soil">Soil Spot-Check</button>
+        </div>
+
+        <div class="subpanel" data-subpanel-tab="control" data-subpanel="run">
         <div class="card">
           <h2>Build Irrigation &amp; Fertigation Run</h2>
           <p class="muted" style="margin-top:0">
@@ -244,7 +299,9 @@
             <button id="btn-stop-ctrl" type="button" class="btn btn-danger">STOP ALL</button>
           </div>
         </div>
+        </div>
 
+        <div class="subpanel hidden" data-subpanel-tab="control" data-subpanel="soil">
         <div class="card">
           <h2>S2108 Soil Spot-Check Tagging</h2>
           <p class="muted" style="margin-top:0">
@@ -279,10 +336,17 @@
             Tag &amp; Log Soil Spot-Check
           </button>
         </div>
+        </div>
       </section>
 
       <!-- TAB 3: CHARTS & LEDGERS -->
       <section id="tab-charts" class="tab-panel hidden">
+        <div class="subtab-bar" data-subbar="charts">
+          <button type="button" class="subtab-btn active" data-tab="charts" data-subtab="water">Water</button>
+          <button type="button" class="subtab-btn" data-tab="charts" data-subtab="fertigation">Fertigation</button>
+          <button type="button" class="subtab-btn" data-tab="charts" data-subtab="soil">Soil Health</button>
+        </div>
+
         <div class="card">
           <h2>Analytics Filter</h2>
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
@@ -316,12 +380,15 @@
           </div>
         </div>
 
+        <div class="subpanel" data-subpanel-tab="charts" data-subpanel="water">
         <div class="card">
           <h2>Water Delivered (L / day)</h2>
           <div id="chart-water" class="chart-box"></div>
           <div id="water-zone-breakdown" class="bar-breakdown"></div>
         </div>
+        </div>
 
+        <div class="subpanel hidden" data-subpanel-tab="charts" data-subpanel="fertigation">
         <div class="card">
           <h2>Fertigation by Type</h2>
           <div id="chart-fert" class="chart-box"></div>
@@ -348,7 +415,9 @@
             </table>
           </div>
         </div>
+        </div>
 
+        <div class="subpanel hidden" data-subpanel-tab="charts" data-subpanel="soil">
         <div class="card">
           <h2>Soil Moisture (%)</h2>
           <div id="chart-soil-moisture" class="chart-box"></div>
@@ -380,10 +449,21 @@
             </table>
           </div>
         </div>
+        </div>
       </section>
 
       <!-- TAB 4: SETTINGS & ADMIN -->
       <section id="tab-settings" class="tab-panel hidden">
+        <div class="subtab-bar" data-subbar="settings">
+          <button type="button" class="subtab-btn active" data-tab="settings" data-subtab="crops" data-roles="admin,controller">Crops &amp; Schedules</button>
+          <button type="button" class="subtab-btn" data-tab="settings" data-subtab="schedule" data-roles="admin,controller">Schedule &amp; Pump</button>
+          <button type="button" class="subtab-btn" data-tab="settings" data-subtab="zones" data-roles="admin">Zones &amp; Sky</button>
+          <button type="button" class="subtab-btn" data-tab="settings" data-subtab="catalog" data-roles="admin">Catalog &amp; Users</button>
+          <button type="button" class="subtab-btn" data-tab="settings" data-subtab="audit" data-roles="admin,controller">Audit Log</button>
+        </div>
+
+        <!-- Settings Subcategory: Zones & Sky (Admin) -->
+        <div class="subpanel hidden" data-subpanel-tab="settings" data-subpanel="zones">
         <!-- Admin-only: Safe Visual Story & Weather Preview -->
         <div id="sec-admin-preview" class="card hidden">
           <h2>Story UI &amp; Weather Sky Preview (Safe — No Relays)</h2>
@@ -441,17 +521,10 @@
             </table>
           </div>
         </div>
-
-        <!-- Admin-only: Pump Kill Switch & Faults -->
-        <div id="sec-admin-hw" class="card hidden">
-          <h2>7.5 hp Pump Kill Switch &amp; Fault Control (Admin)</h2>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <button id="btn-kill-on" class="btn btn-primary">Allow 7.5 hp Pump</button>
-            <button id="btn-kill-off" class="btn btn-danger">Kill 7.5 hp Pump (Lock Off)</button>
-            <button id="btn-clear-fault-admin" class="btn btn-accent">Clear Latched Fault</button>
-          </div>
         </div>
 
+        <!-- Settings Subcategory: Crops & Schedules (Admin + Controller) -->
+        <div class="subpanel" data-subpanel-tab="settings" data-subpanel="crops">
         <!-- Admin + Controller: Crop Fertigation Schedules & Zone/Subzone Tagging -->
         <div id="sec-crop-schedules" class="card hidden">
           <h2>Crop Fertigation Schedules &amp; Zone Tagging</h2>
@@ -556,7 +629,10 @@
             </table>
           </div>
         </div>
+        </div>
 
+        <!-- Settings Subcategory: Schedule & Pump (Admin + Controller) -->
+        <div class="subpanel hidden" data-subpanel-tab="settings" data-subpanel="schedule">
         <!-- Admin + Controller: Schedule -->
         <div id="sec-schedule" class="card hidden">
           <h2>Daily Schedule &amp; May-Peak Litres</h2>
@@ -580,6 +656,16 @@
           <label class="field-label">Zone May-Peak Litres (Z1–Z6)</label>
           <div class="grid-6" id="sched-zone-inputs"></div>
           <button id="btn-save-schedule" class="btn btn-primary" style="margin-top:12px">Save Schedule</button>
+        </div>
+
+        <!-- Admin-only: Pump Kill Switch & Faults -->
+        <div id="sec-admin-hw" class="card hidden">
+          <h2>7.5 hp Pump Kill Switch &amp; Fault Control (Admin)</h2>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button id="btn-kill-on" class="btn btn-primary">Allow 7.5 hp Pump</button>
+            <button id="btn-kill-off" class="btn btn-danger">Kill 7.5 hp Pump (Lock Off)</button>
+            <button id="btn-clear-fault-admin" class="btn btn-accent">Clear Latched Fault</button>
+          </div>
         </div>
 
         <!-- Admin-only: Safety Limits -->
@@ -613,7 +699,10 @@
           </div>
           <button id="btn-save-safety" class="btn btn-accent" style="margin-top:12px">Update Safety Limits</button>
         </div>
+        </div>
 
+        <!-- Settings Subcategory: Catalog & Users (Admin) -->
+        <div class="subpanel hidden" data-subpanel-tab="settings" data-subpanel="catalog">
         <!-- Admin-only: Fertiliser Catalog -->
         <div id="sec-ferts" class="card hidden">
           <h2>Fertiliser Catalog (Admin)</h2>
@@ -702,7 +791,10 @@
             </table>
           </div>
         </div>
+        </div>
 
+        <!-- Settings Subcategory: Audit Log (Admin + Controller) -->
+        <div class="subpanel hidden" data-subpanel-tab="settings" data-subpanel="audit">
         <!-- Admin + Controller: Audit Log -->
         <div id="sec-audit" class="card hidden">
           <h2>Audit Log <button id="btn-refresh-audit" class="btn btn-ghost btn-sm">Refresh</button></h2>
@@ -720,6 +812,7 @@
               <tbody id="audit-table-body"></tbody>
             </table>
           </div>
+        </div>
         </div>
       </section>
 
@@ -749,15 +842,16 @@
           <button id="btn-logout" class="btn btn-danger btn-block">Sign Out</button>
         </div>
       </section>
-    </main>
+      </main>
+    </div>
 
     <!-- Mobile Bottom Navigation -->
     <nav class="bottom-nav" id="bottom-nav">
-      <button data-tab="now" class="active"><span class="nav-ico">●</span><span>Farm</span></button>
-      <button data-tab="control" data-roles="admin,controller,caretaker"><span class="nav-ico">▶</span><span>Control</span></button>
-      <button data-tab="charts"><span class="nav-ico">▤</span><span>Charts</span></button>
-      <button data-tab="settings" data-roles="admin,controller"><span class="nav-ico">⚙</span><span>Settings</span></button>
-      <button data-tab="account"><span class="nav-ico">◉</span><span>Account</span></button>
+      <button data-tab="now" class="active"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg></span><span>Farm</span></button>
+      <button data-tab="control" data-roles="admin,controller,caretaker"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span><span>Control</span></button>
+      <button data-tab="charts"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg></span><span>Charts</span></button>
+      <button data-tab="settings" data-roles="admin,controller"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span>Settings</span></button>
+      <button data-tab="account"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span>Account</span></button>
     </nav>
   </div>
 

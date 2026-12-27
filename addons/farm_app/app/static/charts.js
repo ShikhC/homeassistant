@@ -1,18 +1,18 @@
 /* Zero-dependency offline SVG charts for Water, Fertigation, and Soil analytics */
 
 const ZONE_COLORS = {
-  "0": "#a78bfa",
-  "1": "#38bdf8",
-  "2": "#34d399",
-  "3": "#fbbf24",
-  "4": "#f472b6",
-  "5": "#fb923c",
-  "6": "#818cf8"
+  "0": "#94a3b8",
+  "1": "#0ea5e9",
+  "2": "#10b981",
+  "3": "#d97706",
+  "4": "#6366f1",
+  "5": "#14b8a6",
+  "6": "#ec4899"
 };
 
 const PALETTE = [
-  "#10b981", "#38bdf8", "#f59e0b", "#a78bfa", "#f472b6",
-  "#fb7185", "#22d3ee", "#84cc16", "#f97316", "#60a5fa"
+  "#10b981", "#0ea5e9", "#d97706", "#6366f1", "#14b8a6",
+  "#e11d48", "#8b5cf6", "#84cc16", "#f97316", "#3b82f6"
 ];
 
 function escHtml(str) {
@@ -54,9 +54,9 @@ function renderWaterBarChart(container, daysList, zoneKeys) {
   for (let i = 0; i <= 4; i++) {
     const val = (niceMax * i) / 4;
     const y = padT + plotH - (val / niceMax) * plotH;
-    svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#22314d" stroke-width="1"/>`;
+    svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>`;
     const lbl = val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${Math.round(val)}`;
-    svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8ea4c8" font-size="10">${lbl} L</text>`;
+    svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8b95a5" font-size="10">${lbl} L</text>`;
   }
 
   const labelEvery = Math.max(1, Math.ceil(daysList.length / 8));
@@ -113,8 +113,8 @@ function renderFertChart(container, breakdownEl, fertData) {
   for (let i = 0; i <= 4; i++) {
     const val = (niceMax * i) / 4;
     const y = padT + plotH - (val / niceMax) * plotH;
-    svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#22314d" stroke-width="1"/>`;
-    svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8ea4c8" font-size="10">${val.toFixed(1)} kg</text>`;
+    svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>`;
+    svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8b95a5" font-size="10">${val.toFixed(1)} kg</text>`;
   }
 
   const labelEvery = Math.max(1, Math.ceil(byDay.length / 8));
@@ -208,8 +208,8 @@ function renderSoilLineChart(container, series, metricKey, unit, emptyMsg) {
   for (let i = 0; i <= 4; i++) {
     const v = minV + (spanV * i) / 4;
     const y = yOf(v);
-    svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#22314d" stroke-width="1"/>`;
-    svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8ea4c8" font-size="10">${v.toFixed(1)} ${escHtml(unit)}</text>`;
+    svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>`;
+    svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8b95a5" font-size="10">${v.toFixed(1)} ${escHtml(unit)}</text>`;
   }
 
   // Time labels (start, mid, end)

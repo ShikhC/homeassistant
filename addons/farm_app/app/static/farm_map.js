@@ -65,32 +65,35 @@ const FARM_ZONES_GEO = {
 
 function humidityColor(pct, dryPct = 22, wetPct = 50) {
   if (pct === null || pct === undefined || Number.isNaN(Number(pct))) {
-    return { fill: "rgba(100, 116, 139, 0.30)", stroke: "#64748b" };
+    return { fill: "rgba(100, 116, 139, 0.24)", stroke: "#475569" };
   }
   const v = Number(pct);
   const mid = (dryPct + wetPct) / 2;
   let r, g, b;
   if (v <= dryPct) {
+    // Dry warm clay/ochre (#9a3412 -> #b45309)
     const t = Math.max(0, Math.min(1, v / Math.max(dryPct, 1)));
-    r = Math.round(220 + (245 - 220) * t);
-    g = Math.round(72 + (140 - 72) * t);
-    b = Math.round(38 + (24 - 38) * t);
+    r = Math.round(154 + (180 - 154) * t);
+    g = Math.round(52 + (83 - 52) * t);
+    b = Math.round(18 + (9 - 18) * t);
   } else if (v <= mid) {
+    // Ochre -> botanical olive-emerald (#b45309 -> #0d9488)
     const t = (v - dryPct) / Math.max(mid - dryPct, 1);
-    r = Math.round(245 + (16 - 245) * t);
-    g = Math.round(158 + (185 - 158) * t);
-    b = Math.round(24 + (129 - 24) * t);
+    r = Math.round(180 + (13 - 180) * t);
+    g = Math.round(83 + (148 - 83) * t);
+    b = Math.round(9 + (136 - 9) * t);
   } else if (v <= wetPct) {
+    // Deep teal -> calm steel cerulean (#0d9488 -> #0284c7)
     const t = (v - mid) / Math.max(wetPct - mid, 1);
-    r = Math.round(16 + (14 - 16) * t);
-    g = Math.round(185 + (165 - 185) * t);
-    b = Math.round(129 + (233 - 129) * t);
+    r = Math.round(13 + (2 - 13) * t);
+    g = Math.round(148 + (132 - 148) * t);
+    b = Math.round(136 + (199 - 136) * t);
   } else {
-    r = 2; g = 132; b = 199;
+    r = 3; g = 105; b = 161;
   }
   return {
-    fill: `rgba(${r}, ${g}, ${b}, 0.50)`,
-    stroke: `rgb(${Math.min(255, r + 35)}, ${Math.min(255, g + 35)}, ${Math.min(255, b + 35)})`
+    fill: `rgba(${r}, ${g}, ${b}, 0.44)`,
+    stroke: `rgba(${Math.min(255, r + 55)}, ${Math.min(255, g + 55)}, ${Math.min(255, b + 55)}, 0.85)`
   };
 }
 
@@ -169,27 +172,27 @@ function renderFarmMap(container, farm, user, onSelectZone, onSelectPumpRoom, sh
   }
 
   const hasFault = farm.fault && farm.fault !== "none" && farm.fault !== "unknown";
-  const pumpFill = hasFault ? "#ef4444" : farm.pump_running ? "#10b981" : farm.filter_needs_cleaning ? "#f59e0b" : "#475569";
-  const pumpStroke = hasFault ? "#fca5a5" : farm.pump_running ? "#6ee7b7" : "#94a3b8";
+  const pumpFill = hasFault ? "#b91c1c" : farm.pump_running ? "#15803d" : farm.filter_needs_cleaning ? "#b45309" : "#334155";
+  const pumpStroke = hasFault ? "#f87171" : farm.pump_running ? "#4ade80" : "#64748b";
   const isAdmin = user.role === "admin";
 
   // Build clipPaths for whole AND subzone polygons
   let defs = `
     <defs>
       <pattern id="map-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <line x1="0" y1="0" x2="0" y2="7" stroke="#64748b" stroke-width="1" stroke-opacity="0.45"/>
+        <line x1="0" y1="0" x2="0" y2="7" stroke="#475569" stroke-width="0.9" stroke-opacity="0.38"/>
       </pattern>
       <pattern id="map-locked" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-        <line x1="0" y1="0" x2="0" y2="8" stroke="#475569" stroke-width="1.2" stroke-opacity="0.35"/>
+        <line x1="0" y1="0" x2="0" y2="8" stroke="#334155" stroke-width="1" stroke-opacity="0.35"/>
       </pattern>
       <linearGradient id="water-grad-clean" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.88"/>
-        <stop offset="100%" stop-color="#0369a1" stop-opacity="0.92"/>
+        <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.82"/>
+        <stop offset="100%" stop-color="#075985" stop-opacity="0.90"/>
       </linearGradient>
       <linearGradient id="water-grad-fert" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.90"/>
-        <stop offset="55%" stop-color="#0d9488" stop-opacity="0.90"/>
-        <stop offset="100%" stop-color="#b45309" stop-opacity="0.72"/>
+        <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.84"/>
+        <stop offset="55%" stop-color="#0f766e" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="#92400e" stop-opacity="0.72"/>
       </linearGradient>
   `;
   const addedClips = new Set();

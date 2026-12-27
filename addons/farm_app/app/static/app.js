@@ -10,6 +10,11 @@ const state = {
   user: null,
   farm: null,
   activeTab: "now",
+  activeSubtabs: {
+    control: "run",
+    charts: "water",
+    settings: "crops"
+  },
   pollTimer: null,
   viewAs: { mode: "self", role: "", userId: "" }, // Admin-only View-As selection
   viewAsOptions: [],
@@ -33,22 +38,31 @@ const ROLE_DESCRIPTIONS = {
   viewer: "Tenant / Spectator read-only view: weather sky, farm story, live water-fill & humidity map, and analytics strictly limited to assigned zones."
 };
 
-const WX_ICONS = {
-  sunny: "☀",
-  partlycloudy: "⛅",
-  cloudy: "☁",
-  rainy: "🌧",
-  rain: "🌧",
-  pouring: "🌧",
-  lightning: "⛈",
-  "lightning-rainy": "⛈",
-  storm: "⛈",
-  fog: "🌫",
-  heat: "🔥",
-  "clear-night": "🌙",
-  clear_night: "🌙",
-  windy: "💨"
+const WX_SVG_PATHS = {
+  sunny: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  partlycloudy: '<path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+  cloudy: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  rain: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 19v2M12 17v4M16 19v2"/>',
+  storm: '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/>',
+  fog: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M4 19h16M7 22h10"/>',
+  heat: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  clear_night: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  windy: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2M12.6 19.4A2 2 0 1 0 14 16H2"/>'
 };
+
+function wxIconSvg(cond, size = 18) {
+  const c = String(cond || "").toLowerCase();
+  let key = "partlycloudy";
+  if (c.includes("lightning") || c.includes("storm")) key = "storm";
+  else if (c.includes("rain") || c.includes("pour")) key = "rain";
+  else if (c.includes("fog") || c.includes("mist")) key = "fog";
+  else if (c.includes("heat")) key = "heat";
+  else if (c.includes("night")) key = "clear_night";
+  else if (c.includes("wind")) key = "windy";
+  else if (c === "sunny" || c === "clear") key = "sunny";
+  else if (c === "cloudy") key = "cloudy";
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${WX_SVG_PATHS[key]}</svg>`;
+}
 
 // ---------- Helpers ----------
 
@@ -102,10 +116,6 @@ function fmt(val, digits = 1, fallback = "--") {
 
 function byId(id) {
   return document.getElementById(id);
-}
-
-function wxIcon(cond) {
-  return WX_ICONS[String(cond || "").toLowerCase()] || "⛅";
 }
 
 function sceneLabel(scene) {
@@ -252,21 +262,56 @@ function applyRoleVisibility() {
   byId("sec-crop-schedules").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-schedule").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-audit").classList.toggle("hidden", !["admin", "controller"].includes(role));
+
+  // Ensure current active subtab in each tabbed section is visible for this role
+  ["control", "charts", "settings"].forEach((t) => {
+    const cur = state.activeSubtabs[t];
+    const btn = document.querySelector(`.subtab-bar[data-subbar="${t}"] .subtab-btn[data-subtab="${cur}"]`);
+    if (btn && btn.classList.contains("hidden")) {
+      const firstVis = document.querySelector(`.subtab-bar[data-subbar="${t}"] .subtab-btn:not(.hidden)`);
+      if (firstVis) state.activeSubtabs[t] = firstVis.getAttribute("data-subtab");
+    }
+    applySubtabVisibility(t);
+  });
 }
 
-function switchTab(tabName) {
-  const navBtn = document.querySelector(`#desktop-nav button[data-tab="${tabName}"]`);
-  if (navBtn && navBtn.classList.contains("hidden")) {
+function applySubtabVisibility(tabName) {
+  const sub = state.activeSubtabs[tabName];
+  if (!sub) return;
+  document.querySelectorAll(`.subpanel[data-subpanel-tab="${tabName}"]`).forEach((p) => {
+    p.classList.toggle("hidden", p.getAttribute("data-subpanel") !== sub);
+  });
+  document.querySelectorAll(`.subtab-bar[data-subbar="${tabName}"] .subtab-btn`).forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-subtab") === sub);
+  });
+  document.querySelectorAll(`#sidebar-nav .side-sublink[data-tab="${tabName}"]`).forEach((b) => {
+    b.classList.toggle("active", state.activeTab === tabName && b.getAttribute("data-subtab") === sub);
+  });
+}
+
+function switchTab(tabName, subtabName = null) {
+  const sideBtn = document.querySelector(`#sidebar-nav .side-link[data-tab="${tabName}"]`);
+  const sideGrp = sideBtn ? sideBtn.closest(".sidebar-group") : null;
+  if ((sideBtn && sideBtn.classList.contains("hidden")) || (sideGrp && sideGrp.classList.contains("hidden"))) {
     tabName = "now";
+    subtabName = null;
   }
   state.activeTab = tabName;
+  if (subtabName && state.activeSubtabs[tabName] !== undefined) {
+    const subBtn = document.querySelector(`.subtab-bar[data-subbar="${tabName}"] .subtab-btn[data-subtab="${subtabName}"]`);
+    if (!subBtn || !subBtn.classList.contains("hidden")) {
+      state.activeSubtabs[tabName] = subtabName;
+    }
+  }
+
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
   const target = byId(`tab-${tabName}`);
   if (target) target.classList.remove("hidden");
 
-  document.querySelectorAll("#desktop-nav button, #bottom-nav button").forEach((b) => {
+  document.querySelectorAll("#sidebar-nav .side-link, #bottom-nav button").forEach((b) => {
     b.classList.toggle("active", b.getAttribute("data-tab") === tabName);
   });
+  ["control", "charts", "settings"].forEach((t) => applySubtabVisibility(t));
 
   if (tabName === "charts") {
     loadAnalytics();
@@ -358,7 +403,7 @@ function renderWeather(wx) {
     window.WeatherFX.setScene(scene);
   }
 
-  byId("wx-ico").textContent = wxIcon(wx.preview_override || wx.condition || scene);
+  byId("wx-ico").innerHTML = wxIconSvg(wx.preview_override || wx.condition || scene, 19);
   byId("wx-temp").textContent = wx.temperature_c !== null && wx.temperature_c !== undefined ? `${fmt(wx.temperature_c, 1)}°C` : "--°C";
   byId("wx-hum").textContent = wx.humidity_pct !== null && wx.humidity_pct !== undefined ? `${Math.round(wx.humidity_pct)}%` : "--%";
   byId("wx-wind").textContent = wx.wind_kmh !== null && wx.wind_kmh !== undefined ? fmt(wx.wind_kmh, 0) : "--";
@@ -388,7 +433,7 @@ function renderWeather(wx) {
         return `
           <div class="fc-slot">
             <div class="fc-time">${escHtml(tm)}</div>
-            <div style="font-size:1.15rem">${wxIcon(h.condition)}</div>
+            <div class="fc-ico">${wxIconSvg(h.condition, 18)}</div>
             <div class="fc-temp">${fmt(h.temperature, 0)}°</div>
             <div class="fc-rain">${mm > 0 ? mm.toFixed(1) + "mm" : prob || "dry"}</div>
           </div>`;
@@ -404,7 +449,7 @@ function renderWeather(wx) {
         return `
           <div class="fc-slot">
             <div class="fc-time">${escHtml(dtLbl)}</div>
-            <div style="font-size:1.15rem">${wxIcon(d.condition)}</div>
+            <div class="fc-ico">${wxIconSvg(d.condition, 18)}</div>
             <div class="fc-temp">${fmt(d.temperature, 0)}° / ${fmt(d.templow, 0)}°</div>
             <div class="fc-rain">${mm > 0 ? mm.toFixed(1) + "mm" : "0 mm"}</div>
           </div>`;
@@ -762,17 +807,17 @@ function openZoneDrawer(z, sub = "both") {
     byId("drw-go-irrigate").addEventListener("click", () => {
       closeDrawer();
       addZoneToPlan(z, false, sub);
-      switchTab("control");
+      switchTab("control", "run");
     });
     byId("drw-go-fertigate").addEventListener("click", () => {
       closeDrawer();
       addZoneToPlan(z, true, sub);
-      switchTab("control");
+      switchTab("control", "run");
     });
     byId("drw-go-spot").addEventListener("click", () => {
       closeDrawer();
       byId("spot-zone").value = String(z);
-      switchTab("control");
+      switchTab("control", "soil");
     });
   }
 }
@@ -1261,7 +1306,7 @@ function loadRecommendedRunIntoBuilder(group) {
   const stages = [...new Set(group.zones.map((z) => `${z.zone_tag} Day ${z.das} (${z.stage_name})`))].join("; ");
   byId("plan-notes-input").value = `Crop advisor: ${stages}`.slice(0, 290);
   renderPlanBuilder();
-  switchTab("control");
+  switchTab("control", "run");
   toast("Loaded recommended cycle into Run Builder — review & tap Start");
 }
 
@@ -1589,9 +1634,14 @@ function wireEvents() {
     if (e.target === byId("drawer-backdrop")) closeDrawer();
   });
 
-  // Navigation
-  document.querySelectorAll("#desktop-nav button, #bottom-nav button").forEach((btn) => {
+  // Navigation: left sidebar (web), mobile bottom nav, and subcategory tabs
+  document.querySelectorAll("#sidebar-nav .side-link, #bottom-nav button").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+  });
+  document.querySelectorAll("#sidebar-nav .side-sublink, .subtab-bar .subtab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      switchTab(btn.getAttribute("data-tab"), btn.getAttribute("data-subtab"));
+    });
   });
 
   // STOP ALL
