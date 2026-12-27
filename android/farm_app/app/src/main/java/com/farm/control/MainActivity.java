@@ -1,8 +1,10 @@
 package com.farm.control;
 
 import android.annotation.SuppressLint;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,6 +12,7 @@ import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -23,11 +26,15 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -37,10 +44,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Farm Control Android App:
- * Automatically probes Local Farm Wi-Fi first (fast 1.5s timeout), then fails over
- * seamlessly to the Tailscale URL over 4G/5G/remote Wi-Fi.
- * Both URLs are editable at runtime from the "Servers" button without rebuilding the APK.
+ * Farm Control Android App (v1.0.2):
+ * - Automatically probes Local Farm Wi-Fi first (1.5s timeout), then seamlessly fails over to Tailscale.
+ * - Uses dynamic Android WindowInsets (systemBars + displayCutout + IME) so the UI adapts automatically
+ *   to every phone's status bar, punch-hole camera/notch, navigation bar, and keyboard.
  */
 public class MainActivity extends AppCompatActivity {
 
@@ -48,7 +55,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_LOCAL_URL = "local_url";
     private static final String KEY_REMOTE_URL = "remote_url";
 
-    // Default URLs (user can change anytime in the Servers dialog)
+    // Default URLs (editable anytime via the Servers button)
     private static final String DEFAULT_LOCAL_URL = "http://192.168.68.82:8099";
     private static final String DEFAULT_REMOTE_URL = "http://100.73.41.80:8099";
 
@@ -65,18 +72,42 @@ public class MainActivity extends AppCompatActivity {
     private String activeBaseUrl = null;
     private boolean activeIsLocal = false;
 
+    private ValueCallback<Uri[]> pendingFileCallback = null;
+    private final ActivityResultLauncher<Intent> fileChooserLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (pendingFileCallback == null) return;
+                Uri[] uris = WebChromeClient.FileChooserParams.parseResult(result.getResultCode(), result.getData());
+                pendingFileCallback.onReceiveValue(uris);
+                pendingFileCallback = null;
+            });
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Opt cleanly into modern edge-to-edge and ensure light icons on our dark #090B10 system bars
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
 
         View rootLayout = findViewById(R.id.root_layout);
+        WindowInsetsControllerCompat insetsCtrl = WindowCompat.getInsetsController(getWindow(), rootLayout);
+        if (insetsCtrl != null) {
+            insetsCtrl.setAppearanceLightStatusBars(false);
+            insetsCtrl.setAppearanceLightNavigationBars(false);
+        }
+
+        // Dynamically pad for ANY phone's status bar, punch-hole/notch cutout, gesture bar & keyboard
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout, (v, windowInsets) -> {
-            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            Insets safe = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+                            | WindowInsetsCompat.Type.ime()
+            );
+            v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
+        ViewCompat.requestApplyInsets(rootLayout);
 
         webView = findViewById(R.id.webview);
         overlayBox = findViewById(R.id.overlay_box);
@@ -139,7 +170,6 @@ public class MainActivity extends AppCompatActivity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request != null && request.isForMainFrame()) {
-                    // Main page failed mid-session — automatically try failing over
                     if (activeIsLocal) {
                         discoverAndLoad();
                     } else {
@@ -150,6 +180,21 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                if (pendingFileCallback != null) {
+                    pendingFileCallback.onReceiveValue(null);
+                }
+                pendingFileCallback = filePathCallback;
+                try {
+                    fileChooserLauncher.launch(fileChooserParams.createIntent());
+                    return true;
+                } catch (Exception e) {
+                    pendingFileCallback = null;
+                    return false;
+                }
+            }
+
             @Override
             public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
                 new AlertDialog.Builder(MainActivity.this)
@@ -208,16 +253,14 @@ public class MainActivity extends AppCompatActivity {
         tvOverlayTitle.setText("Connecting to Farm...");
         tvOverlayDetail.setText("Checking Local Wi-Fi (" + localUrl + ") first...");
         tvConnBadge.setText("● Checking Local Wi-Fi...");
-        tvConnBadge.setTextColor(Color.parseColor("#93A7C7"));
+        tvConnBadge.setTextColor(Color.parseColor("#8490A3"));
 
         executor.execute(() -> {
-            // 1. Try Local Farm Wi-Fi first (fast 1.5s timeout so offline farm internet works instantly)
             if (!localUrl.isEmpty() && isHealthy(localUrl, 1500)) {
                 mainHandler.post(() -> loadTarget(localUrl, true));
                 return;
             }
 
-            // 2. Fallback to Tailscale / Internet URL (3.5s timeout)
             mainHandler.post(() -> {
                 tvOverlayDetail.setText("Local Wi-Fi unreachable.\nTrying Tailscale (" + remoteUrl + ")...");
                 tvConnBadge.setText("● Trying Tailscale...");
@@ -228,7 +271,6 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            // 3. Both unreachable
             mainHandler.post(() -> showOffline(
                     "Could not reach Farm Control on either:\n"
                             + "• Local Wi-Fi: " + (localUrl.isEmpty() ? "(not set)" : localUrl) + "\n"
@@ -254,7 +296,6 @@ public class MainActivity extends AppCompatActivity {
                     return line != null && line.contains("farm_control");
                 }
             }
-            // Fallback for older server builds without /api/health: accept HTTP 200 on "/"
             conn.disconnect();
             URL rootUrl = new URL(baseUrl + "/");
             conn = (HttpURLConnection) rootUrl.openConnection();
@@ -273,11 +314,11 @@ public class MainActivity extends AppCompatActivity {
         activeBaseUrl = baseUrl;
         activeIsLocal = isLocal;
         if (isLocal) {
-            tvConnBadge.setText("● LOCAL Wi-Fi  (" + baseUrl.replace("http://", "") + ")");
-            tvConnBadge.setTextColor(Color.parseColor("#34D399"));
+            tvConnBadge.setText("● Local Wi-Fi · " + baseUrl.replace("http://", ""));
+            tvConnBadge.setTextColor(Color.parseColor("#CBD5E1"));
         } else {
-            tvConnBadge.setText("● TAILSCALE  (" + baseUrl.replace("https://", "").replace("http://", "") + ")");
-            tvConnBadge.setTextColor(Color.parseColor("#38BDF8"));
+            tvConnBadge.setText("● Tailscale · " + baseUrl.replace("https://", "").replace("http://", ""));
+            tvConnBadge.setTextColor(Color.parseColor("#CBD5E1"));
         }
         webView.loadUrl(baseUrl + "/");
     }
@@ -288,7 +329,7 @@ public class MainActivity extends AppCompatActivity {
         offlineActions.setVisibility(View.VISIBLE);
         tvOverlayTitle.setText("Farm Server Unreachable");
         tvOverlayDetail.setText(message);
-        tvConnBadge.setText("● OFFLINE");
+        tvConnBadge.setText("● Offline");
         tvConnBadge.setTextColor(Color.parseColor("#F87171"));
     }
 
@@ -309,7 +350,7 @@ public class MainActivity extends AppCompatActivity {
         lblRemote.setText("\nTailscale / Internet URL (auto-fallback):");
         final EditText etRemote = new EditText(this);
         etRemote.setText(getRemoteUrl());
-        etRemote.setHint("http://homeassistant.tail0b5409.ts.net:8099");
+        etRemote.setHint("http://100.73.41.80:8099");
         etRemote.setSingleLine(true);
 
         layout.addView(lblLocal);
