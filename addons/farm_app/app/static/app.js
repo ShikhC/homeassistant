@@ -286,7 +286,11 @@ function applySubtabVisibility(tabName) {
     p.classList.toggle("hidden", p.getAttribute("data-subpanel") !== sub);
   });
   document.querySelectorAll(`.subtab-bar[data-subbar="${tabName}"] .subtab-btn`).forEach((b) => {
-    b.classList.toggle("active", b.getAttribute("data-subtab") === sub);
+    const isAct = b.getAttribute("data-subtab") === sub;
+    b.classList.toggle("active", isAct);
+    if (isAct && state.activeTab === tabName && typeof b.scrollIntoView === "function") {
+      b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
   });
   document.querySelectorAll(`#sidebar-nav .side-sublink[data-tab="${tabName}"]`).forEach((b) => {
     b.classList.toggle("active", state.activeTab === tabName && b.getAttribute("data-subtab") === sub);
@@ -1735,6 +1739,7 @@ function wireEvents() {
   document.querySelectorAll("#sidebar-nav .side-sublink, .subtab-bar .subtab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchTab(btn.getAttribute("data-tab"), btn.getAttribute("data-subtab"));
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
   });
 

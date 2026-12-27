@@ -277,13 +277,56 @@ table td {
   bottom: 0;
   left: 0;
   right: 0;
+  height: calc(56px + env(safe-area-inset-bottom, 0px));
   z-index: 40;
-  background: rgba(9, 11, 16, 0.96);
+  background: rgba(9, 11, 16, 0.97);
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
   display: flex;
+  align-items: center;
   justify-content: space-around;
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 819px) {
+  .main-content {
+    padding: 14px 12px calc(134px + env(safe-area-inset-bottom, 0px));
+  }
+  .subtab-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    z-index: 39;
+    margin: 0;
+    padding: 7px 10px;
+    gap: 6px;
+    background: rgba(14, 17, 25, 0.97);
+    backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.45);
+  }
+  .subtab-btn {
+    border: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    padding: 6px 12px;
+    font-size: 0.76rem;
+    font-weight: 500;
+  }
+  .subtab-btn.active {
+    background: #f3f5f8;
+    color: #090b10;
+    border-color: #f3f5f8;
+    border-bottom-color: #f3f5f8;
+    font-weight: 600;
+  }
+  .toast {
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .bottom-nav button {

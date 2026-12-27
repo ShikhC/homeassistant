@@ -30,7 +30,7 @@ from .db import ROLES, FarmDB
 from .ha_bridge import VALID_SKY_SCENES, HABridge
 
 STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
-APP_VERSION = "1.6.2"
+APP_VERSION = "1.6.3"
 
 
 # ---------- Request Models ----------
