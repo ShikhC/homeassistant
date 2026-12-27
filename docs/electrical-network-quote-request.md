@@ -31,9 +31,10 @@
 
 | Sl. | Item Description | Exact Specification | Qty | Unit | Notes |
 |---:|---|---|---:|---|---|
-| 1 | **Outdoor Cat6 Gel-Filled / Double-Jacket UV PE Cable** | **100% Pure Solid Bare Copper, `23 AWG`** (D-Link / Finolex / Polycab / Digisol) — **NO CCA** | **3** | boxes *(305 m each = 915 m)* | Home-run to House PoE switch: Pump Room (`2×15 m`), Gate (`82 m`), Road Turning (`115 m`), 4 Trench Ends (`143+224+144+184 m`) incl. `20 ft` pole risers |
+| 1 | **Outdoor Cat6 Gel-Filled / Double-Jacket UV PE Cable** | **100% Pure Solid Bare Copper, `23 AWG`** (D-Link / Finolex / Polycab / Digisol) — **NO CCA** | **1 box (Phase 1) or 3 boxes (All 6 Poles)** *(305 m/box)* | **1 box (`305 m`)** covers Pump Room (`2×15 m`), Gate `P1` (`82 m`) & Turning Area `P4` (`115 m`); pull `P2, P3, P5, P6` later via pull ropes. Buy **3 boxes (`915 m`)** only if cabling all 6 field poles on Day 1 |
 | 2 | Outdoor Shielded Cat6 RJ45 Modular Plugs + Boots | Pass-through or standard Cat6 `23 AWG` | **30** | pcs | Terminations at house switch & pole boxes |
-| 3 | *(Optional — quote separately)* **8-Port or 16-Port PoE Switch with `250 m` CCTV Extend Mode** | Hikvision / TP-Link / D-Link (`802.3af/at`, hardware 250 m Extend toggle) | **1** | pc | Required for `115–224 m` pole camera runs over `23 AWG` pure-copper Cat6 |
+| 3 | **16-Port PoE+ Switch with `250–300 m` Extend Mode** *(quote both)* | **Pick 1 (All-Gigabit + 250 W):** `TP-Link TL-SG1218MP` (`16× 1G PoE+`, `2× 1G RJ45`, `250 m` Extend)<br>**Pick 2 (CCTV-focused + 300 m / 6 kV surge):** `Hikvision DS-3E0318P-E/M` (`16× 100M PoE+`, `1× 1G`, `300 m` Extend) | **1** | pc | Handles 6 farmhouse cameras + up to 6 field poles (`115–224 m` via Extend Mode) + Pump Room + M2 Gateway *(note: `SG` = Gigabit; `SL`/`0318` = 100 Mbps)* |
+| 4 | *(Optional — if >3 indoor wall points)* **8-Port Gigabit Non-PoE Switch** | `TP-Link TL-SG108` (metal, 1000 Mbps) | **1** | pc | Clean Gigabit ports for TV, Desk, extra wall points & HA PC so all 16 PoE ports stay dedicated to cameras & farm devices |
 
 ---
 
@@ -83,9 +84,10 @@
 > - 2-Core × 0.75 sq.mm Shielded / Screened instrument cable (Lapp/Polycab): **25 meter**
 >
 > **2. Outdoor Cat6 LAN (STRICTLY 100% Pure Solid Copper 23 AWG — CCA nahi chahiye):**
-> - Outdoor Double-Jacket UV / Gel-Filled Cat6 (D-Link / Finolex / Polycab): **3 boxes (305 m each)**
+> - Outdoor Double-Jacket UV / Gel-Filled Cat6 (D-Link / Finolex / Polycab): **1 box (305 m) aur 3 boxes dono ka per-box rate**
 > - Cat6 RJ45 connectors (23 AWG): **30 pcs**
-> - Optional: 8-port ya 16-port PoE switch with 250 m CCTV Extend mode (Hikvision / TP-Link): **1 pc**
+> - 16-Port PoE+ Switch (250–300 m Extend mode): **TP-Link TL-SG1218MP** (Gigabit, 250W) AUR **Hikvision DS-3E0318P-E/M** (300m, 6kV surge) — dono ka rate (1 pc)
+> - Optional: TP-Link TL-SG108 (8-port Gigabit metal switch): **1 pc**
 >
 > **3. Waterproof Pole Boxes, Glands & Trench Safety:**
 > - IP65/IP66 Outdoor Weatherproof ABS Junction Box (200×150×100 mm, gasket wala): **7 pcs**
