@@ -30,6 +30,7 @@ from .db import ROLES, FarmDB
 from .ha_bridge import VALID_SKY_SCENES, HABridge
 
 STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
+APP_VERSION = "1.6.2"
 
 
 # ---------- Request Models ----------
@@ -235,7 +236,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await task
             db.close()
 
-    app = FastAPI(title="Farm Irrigation & Fertigation App", version="1.1.0", lifespan=lifespan)
+    app = FastAPI(title="Farm Irrigation & Fertigation App", version=APP_VERSION, lifespan=lifespan)
     app.state.settings = cfg
     app.state.db = db
     app.state.ha = bridge
@@ -247,6 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "ok": True,
             "app": "farm_control",
+            "version": APP_VERSION,
             "mode": "demo" if cfg.demo_mode else "ha",
             "ha_connected": bridge.connected,
         }
@@ -317,6 +319,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/status")
     async def get_status(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         return {
+            "version": APP_VERSION,
             "user": user,
             "farm": bridge.snapshot_for_user(user),
         }

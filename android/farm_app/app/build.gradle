@@ -10,15 +10,28 @@ android {
         applicationId "com.farm.control"
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 4
+        versionName "1.0.3"
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = file("${rootProject.projectDir}/farm-signing.jks")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword "farmcontrol"
+                keyAlias "farmcontrol"
+                keyPassword "farmcontrol"
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Uses debug signing key for direct WhatsApp/sideload testing unless release keystore is configured
-            signingConfig signingConfigs.debug
+            signingConfig file("${rootProject.projectDir}/farm-signing.jks").exists()
+                    ? signingConfigs.release
+                    : signingConfigs.debug
         }
         debug {
             applicationIdSuffix ""

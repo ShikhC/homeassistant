@@ -9,6 +9,7 @@
 const state = {
   user: null,
   farm: null,
+  appVersion: "",
   activeTab: "now",
   activeSubtabs: {
     control: "run",
@@ -379,10 +380,31 @@ async function refreshStatus() {
     const data = await api("/api/status");
     state.user = data.user;
     state.farm = data.farm;
+    if (data.version) {
+      state.appVersion = data.version;
+      renderVersionInfo();
+    }
     renderLiveStatus();
   } catch (err) {
     byId("header-ha-status").textContent = "Offline / reconnecting...";
   }
+}
+
+function getAndroidApkVersion() {
+  const m = String(navigator.userAgent || "").match(/FarmControlAPK\/([0-9.]+)/);
+  return m ? m[1] : null;
+}
+
+function renderVersionInfo() {
+  const webVer = state.appVersion ? `v${state.appVersion}` : "";
+  const apkVer = getAndroidApkVersion();
+  const full = apkVer
+    ? `Web ${webVer || "live"} · Android APK v${apkVer}`
+    : `Web ${webVer || "live"} · Browser`;
+  const sideEl = byId("sidebar-version");
+  if (sideEl) sideEl.textContent = webVer ? `Farm Control ${webVer}` : "Farm Control";
+  const accEl = byId("acc-version");
+  if (accEl) accEl.textContent = full;
 }
 
 function renderWeather(wx) {
@@ -1649,6 +1671,7 @@ function renderAccount() {
   byId("acc-role").textContent = u.impersonating ? `${u.role.toUpperCase()} (previewing from Admin)` : u.role.toUpperCase();
   byId("acc-zones").textContent = (u.allowed_zones || []).map((z) => `Zone ${z}`).join(", ");
   byId("acc-perms").textContent = ROLE_DESCRIPTIONS[u.role] || "";
+  renderVersionInfo();
 }
 
 // ---------- Event Listeners ----------

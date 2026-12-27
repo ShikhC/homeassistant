@@ -143,6 +143,14 @@ public class MainActivity extends AppCompatActivity {
         discoverAndLoad();
     }
 
+    private String getApkVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.0.3";
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
         WebSettings ws = webView.getSettings();
@@ -153,6 +161,7 @@ public class MainActivity extends AppCompatActivity {
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
         ws.setBuiltInZoomControls(false);
+        ws.setUserAgentString(ws.getUserAgentString() + " FarmControlAPK/" + getApkVersionName());
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -313,11 +322,12 @@ public class MainActivity extends AppCompatActivity {
     private void loadTarget(String baseUrl, boolean isLocal) {
         activeBaseUrl = baseUrl;
         activeIsLocal = isLocal;
+        String vTag = " · v" + getApkVersionName();
         if (isLocal) {
-            tvConnBadge.setText("● Local Wi-Fi · " + baseUrl.replace("http://", ""));
+            tvConnBadge.setText("● Local Wi-Fi · " + baseUrl.replace("http://", "") + vTag);
             tvConnBadge.setTextColor(Color.parseColor("#CBD5E1"));
         } else {
-            tvConnBadge.setText("● Tailscale · " + baseUrl.replace("https://", "").replace("http://", ""));
+            tvConnBadge.setText("● Tailscale · " + baseUrl.replace("https://", "").replace("http://", "") + vTag);
             tvConnBadge.setTextColor(Color.parseColor("#CBD5E1"));
         }
         webView.loadUrl(baseUrl + "/");
@@ -359,7 +369,7 @@ public class MainActivity extends AppCompatActivity {
         layout.addView(etRemote);
 
         new AlertDialog.Builder(this)
-                .setTitle("Farm Server Addresses")
+                .setTitle("Farm Server Addresses · APK v" + getApkVersionName())
                 .setView(layout)
                 .setPositiveButton("Save & Connect", (d, w) -> {
                     getSharedPreferences(PREFS, MODE_PRIVATE)

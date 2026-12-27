@@ -407,6 +407,14 @@ table td {
     background: rgba(255, 255, 255, 0.07);
     font-weight: 600;
   }
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 12px 10px 2px;
+    border-top: 1px solid var(--border);
+    font-size: 0.7rem;
+    color: #5c6778;
+    font-variant-numeric: tabular-nums;
+  }
   .bottom-nav { display: none; }
   .main-content {
     flex: 1;
