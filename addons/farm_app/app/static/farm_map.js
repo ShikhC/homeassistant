@@ -224,7 +224,11 @@ function renderFarmMap(container, farm, user, onSelectZone, onSelectPumpRoom, sh
       continue;
     }
 
-    const renderSplit = showSubzones || hasIndividualSub;
+    const hasSplitCrop = Boolean(
+      soil.crop_a !== undefined && soil.crop_b !== undefined &&
+      String(soil.crop_a || "").trim().toLowerCase() !== String(soil.crop_b || "").trim().toLowerCase()
+    );
+    const renderSplit = showSubzones || hasIndividualSub || hasSplitCrop;
     const hc = humidityColor(soil.moisture_pct, soil.dry_pct ?? 22, soil.wet_pct ?? 50);
     const mText = soil.moisture_pct !== null && soil.moisture_pct !== undefined
       ? (soil.is_override ? `${Math.round(soil.moisture_pct)}% ●` : `~${Math.round(soil.moisture_pct)}%`)

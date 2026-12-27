@@ -500,14 +500,40 @@ def test_crop_fertigation_schedules_csv_subzone_scaling_and_suggestions(client: 
     assert z4a_ca["status"] == "upcoming" and z4a_ca["due_in_days"] == 4
     assert z4b_ca["status"] in ("due_today", "overdue")
 
-    # 7. Delete saved crop schedule: Controller gets 403, Admin gets 200 and schedule is removed
+    # 7. Batch 1.5-acre crop block tagging: Z1a + Z1b + Z2a = Watermelon, Z2b = Tomato Test
+    tomato_id = imp.json()["schedule"]["id"]
+    b_wm = client.post(
+        "/api/crops/plantings/batch",
+        headers=admin_hdr,
+        json={"slots": ["1a", "1b", "2a"], "schedule_id": wm["id"], "sow_date": sow_date, "variety": "Sugar Baby"},
+    )
+    assert b_wm.status_code == 201, b_wm.text
+    assert [(p["zone"], p["subzone"]) for p in b_wm.json()["plantings"]] == [(1, "both"), (2, "a")]
+
+    b_tom = client.post(
+        "/api/crops/plantings/batch",
+        headers=admin_hdr,
+        json={"slots": ["2b"], "schedule_id": tomato_id, "sow_date": sow_date},
+    )
+    assert b_tom.status_code == 201, b_tom.text
+    zc2 = client.get("/api/zones/config", headers=admin_hdr).json()["zones"]["2"]
+    assert "Watermelon" in zc2["crop_a"]
+    assert "Tomato" in zc2["crop_b"]
+
+    # Manual per-subzone label edit on Zone 3
+    z3_upd = client.patch("/api/zones/config/3", headers=admin_hdr, json={"crop_a": "Capsicum", "crop_b": "Okra"})
+    assert z3_upd.status_code == 200
+    assert z3_upd.json()["zone"]["crop_a"] == "Capsicum"
+    assert z3_upd.json()["zone"]["crop_b"] == "Okra"
+    assert "Capsicum" in z3_upd.json()["zone"]["crop"] and "Okra" in z3_upd.json()["zone"]["crop"]
+
+    # 8. Delete saved crop schedule: Controller gets 403, Admin gets 200 and schedule is removed
     client.post(
         "/api/users",
         headers=admin_hdr,
         json={"username": "ctrl_crop", "display_name": "Ctrl", "role": "controller", "password": "password123"},
     )
     ctrl_hdr = _login(client, "ctrl_crop", "password123")
-    tomato_id = imp.json()["schedule"]["id"]
     assert client.delete(f"/api/crops/schedules/{tomato_id}", headers=ctrl_hdr).status_code == 403
     assert client.delete(f"/api/crops/schedules/{tomato_id}", headers=admin_hdr).status_code == 200
     remaining_ids = [s["id"] for s in client.get("/api/crops/schedules", headers=admin_hdr).json()["schedules"]]

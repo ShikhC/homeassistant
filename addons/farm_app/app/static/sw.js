@@ -1,4 +1,4 @@
-const CACHE_NAME = "farm-app-shell-v11";
+const CACHE_NAME = "farm-app-shell-v12";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",

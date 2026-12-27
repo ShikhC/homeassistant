@@ -246,6 +246,14 @@ class FarmDB:
             if "subzone" not in rz_cols:
                 self._conn.execute("ALTER TABLE run_zone_items ADD COLUMN subzone TEXT NOT NULL DEFAULT 'both'")
 
+            zc_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(zone_config)").fetchall()}
+            if "crop_a" not in zc_cols:
+                self._conn.execute("ALTER TABLE zone_config ADD COLUMN crop_a TEXT NOT NULL DEFAULT ''")
+                self._conn.execute("UPDATE zone_config SET crop_a = crop WHERE crop_a = ''")
+            if "crop_b" not in zc_cols:
+                self._conn.execute("ALTER TABLE zone_config ADD COLUMN crop_b TEXT NOT NULL DEFAULT ''")
+                self._conn.execute("UPDATE zone_config SET crop_b = crop WHERE crop_b = ''")
+
             # Seed default fertilisers
             if self._conn.execute("SELECT COUNT(*) FROM fertiliser_types").fetchone()[0] == 0:
                 for idx, (name, desc, unit) in enumerate(DEFAULT_FERTILISERS, start=1):
@@ -258,8 +266,8 @@ class FarmDB:
             for z in ALL_ZONES:
                 self._conn.execute(
                     """
-                    INSERT OR IGNORE INTO zone_config(zone, label, crop, area_ha, soil_sensor_entity, dry_pct, wet_pct)
-                    VALUES (?, ?, 'Vegetables', 0.393, '', 22.0, 50.0)
+                    INSERT OR IGNORE INTO zone_config(zone, label, crop, crop_a, crop_b, area_ha, soil_sensor_entity, dry_pct, wet_pct)
+                    VALUES (?, ?, 'Vegetables', 'Vegetables', 'Vegetables', 0.393, '', 22.0, 50.0)
                     """,
                     (z, f"Zone {z}"),
                 )
@@ -320,12 +328,28 @@ class FarmDB:
                     out[str(r["zone"])] = dict(r)
             return out
 
+    @staticmethod
+    def _compose_zone_crop(crop_a: str, crop_b: str) -> str:
+        a = (crop_a or "").strip()
+        b = (crop_b or "").strip()
+        if not a and not b:
+            return "Unplanted"
+        if a.lower() == b.lower():
+            return a[:60]
+        if a and b:
+            return f"a: {a} · b: {b}"[:80]
+        if a:
+            return f"a: {a} · b: —"[:80]
+        return f"a: — · b: {b}"[:80]
+
     def update_zone_config(
         self,
         zone: int,
         *,
         label: str | None = None,
         crop: str | None = None,
+        crop_a: str | None = None,
+        crop_b: str | None = None,
         soil_sensor_entity: str | None = None,
         dry_pct: float | None = None,
         wet_pct: float | None = None,
@@ -336,15 +360,31 @@ class FarmDB:
             row = self._conn.execute("SELECT * FROM zone_config WHERE zone=?", (zone,)).fetchone()
             if not row:
                 return None
+            cur_a = row["crop_a"] if "crop_a" in row.keys() else row["crop"]
+            cur_b = row["crop_b"] if "crop_b" in row.keys() else row["crop"]
+            if crop_a is not None or crop_b is not None:
+                new_a = crop_a.strip()[:60] if crop_a is not None else cur_a
+                new_b = crop_b.strip()[:60] if crop_b is not None else cur_b
+                new_crop = self._compose_zone_crop(new_a, new_b)
+            elif crop is not None:
+                new_a = crop.strip()[:60]
+                new_b = crop.strip()[:60]
+                new_crop = new_a
+            else:
+                new_a = cur_a
+                new_b = cur_b
+                new_crop = row["crop"]
             self._conn.execute(
                 """
                 UPDATE zone_config
-                SET label=?, crop=?, soil_sensor_entity=?, dry_pct=?, wet_pct=?
+                SET label=?, crop=?, crop_a=?, crop_b=?, soil_sensor_entity=?, dry_pct=?, wet_pct=?
                 WHERE zone=?
                 """,
                 (
                     label.strip() if label is not None else row["label"],
-                    crop.strip() if crop is not None else row["crop"],
+                    new_crop,
+                    new_a,
+                    new_b,
                     soil_sensor_entity.strip() if soil_sensor_entity is not None else row["soil_sensor_entity"],
                     float(dry_pct) if dry_pct is not None else float(row["dry_pct"]),
                     float(wet_pct) if wet_pct is not None else float(row["wet_pct"]),
@@ -1169,20 +1209,88 @@ class FarmDB:
                 (zone, sub, schedule_id, sow_date[:10], variety.strip(), notes.strip(), utcnow_iso()),
             )
             pid = int(cur.lastrowid)
-            # Also sync friendly crop label on zone_config for whole-zone display
+            # Sync exact per-subzone crop label on zone_config without overwriting the sibling half!
             crop_short = sched["name"].split("—")[0].strip()
             if variety.strip():
                 crop_short = f"{crop_short} ({variety.strip()})"
-            self._conn.execute("UPDATE zone_config SET crop=? WHERE zone=?", (crop_short[:60], zone))
+            crop_short = crop_short[:60]
+            zc = self._conn.execute("SELECT crop_a, crop_b FROM zone_config WHERE zone=?", (zone,)).fetchone()
+            cur_a = zc["crop_a"] if zc else ""
+            cur_b = zc["crop_b"] if zc else ""
+            if sub == "both":
+                new_a, new_b = crop_short, crop_short
+            elif sub == "a":
+                new_a, new_b = crop_short, cur_b
+            else:
+                new_a, new_b = cur_a, crop_short
+            self._conn.execute(
+                "UPDATE zone_config SET crop=?, crop_a=?, crop_b=? WHERE zone=?",
+                (self._compose_zone_crop(new_a, new_b), new_a, new_b, zone),
+            )
             row = self._conn.execute(
                 "SELECT p.*, c.name AS crop_name FROM zone_plantings p JOIN crop_schedules c ON c.id=p.schedule_id WHERE p.id=?",
                 (pid,),
             ).fetchone()
             return dict(row)
 
+    def set_crop_block_plantings(
+        self,
+        *,
+        slots: list[str],
+        schedule_id: int,
+        sow_date: str,
+        variety: str = "",
+        notes: str = "",
+    ) -> list[dict[str, Any]]:
+        """Tag a multi-subzone block (e.g. ['1a', '1b', '2a'] = ~1.5 acres) in one action.
+
+        Automatically merges a+b of the same zone into 'both' while keeping single halves ('a'/'b') split.
+        """
+        by_zone: dict[int, set[str]] = {}
+        for raw in slots:
+            s = str(raw).strip().lower()
+            if len(s) == 1 and s.isdigit() and 1 <= int(s) <= 6:
+                by_zone.setdefault(int(s), set()).update({"a", "b"})
+            elif len(s) == 2 and s[0].isdigit() and 1 <= int(s[0]) <= 6 and s[1] in ("a", "b"):
+                by_zone.setdefault(int(s[0]), set()).add(s[1])
+            else:
+                raise ValueError(f"Invalid subzone slot: {raw}")
+        if not by_zone:
+            raise ValueError("Select at least one zone or subzone")
+        created: list[dict[str, Any]] = []
+        for z in sorted(by_zone):
+            subs = by_zone[z]
+            if subs == {"a", "b"}:
+                created.append(
+                    self.set_zone_planting(
+                        zone=z, subzone="both", schedule_id=schedule_id,
+                        sow_date=sow_date, variety=variety, notes=notes,
+                    )
+                )
+            else:
+                for sub in sorted(subs):
+                    created.append(
+                        self.set_zone_planting(
+                            zone=z, subzone=sub, schedule_id=schedule_id,
+                            sow_date=sow_date, variety=variety, notes=notes,
+                        )
+                    )
+        return created
+
     def clear_zone_planting(self, planting_id: int) -> bool:
         with self._lock, self._conn:
+            row = self._conn.execute("SELECT zone, subzone FROM zone_plantings WHERE id=? AND active=1", (planting_id,)).fetchone()
             cur = self._conn.execute("UPDATE zone_plantings SET active=0 WHERE id=?", (planting_id,))
+            if row:
+                z, sub = int(row["zone"]), str(row["subzone"])
+                zc = self._conn.execute("SELECT crop_a, crop_b FROM zone_config WHERE zone=?", (z,)).fetchone()
+                if zc:
+                    new_a = "" if sub in ("both", "a") else zc["crop_a"]
+                    new_b = "" if sub in ("both", "b") else zc["crop_b"]
+                    self._conn.execute(
+                        "UPDATE zone_config SET crop=?, crop_a=?, crop_b=? WHERE zone=?",
+                        (self._compose_zone_crop(new_a, new_b), new_a, new_b, z),
+                    )
             return cur.rowcount > 0
 
     def crop_suggestions(self, allowed_zones: list[int], today: dt.date | None = None) -> dict[str, Any]:

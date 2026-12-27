@@ -21,6 +21,7 @@ const state = {
   viewAsOptions: [],
   showSubzones: false,
   planItems: [], // [{ zone, subzone: "both"|"a"|"b", water_mode, water_litres, water_minutes, fert_target }]
+  plantSlots: new Set(["1a", "1b"]), // Multi-subzone crop block selection (~0.49 ac per slot)
   newUserZones: new Set([1, 2]),
   chartZones: new Set(), // empty Set = All allowed zones; otherwise multi-selected subset
   chartFertTypes: new Set(), // empty Set = All nutrient types; otherwise multi-selected subset
@@ -339,6 +340,7 @@ function buildStaticChips() {
   state.chartFertTypes = new Set();
 
   renderPlanBuilder();
+  renderPlantSlotChips();
   renderToggleChips("nu-zone-chips", [1, 2, 3, 4, 5, 6], state.newUserZones);
   renderChartScopeChips();
 
@@ -730,8 +732,13 @@ function openZoneDrawer(z, sub = "both") {
     ? activeRun.zones.find((item) => Number(item.zone) === z && (item.subzone === sub || item.subzone === "both"))
     : null;
 
-  const subTag = sub && sub !== "both" ? `${sub} (0.2 ha)` : " (0.4 ha)";
-  byId("drawer-title").textContent = `${zs.label || "Zone " + z}${subTag} · ${zs.crop || "Vegetables"}`;
+  const subTag = sub && sub !== "both" ? `${sub} (~0.49 ac)` : " (~0.97 ac)";
+  const cropTitle = sub === "a"
+    ? (zs.crop_a || "Unplanted")
+    : sub === "b"
+      ? (zs.crop_b || "Unplanted")
+      : (zs.crop || "Unplanted");
+  byId("drawer-title").textContent = `${zs.label || "Zone " + z}${subTag} · ${cropTitle}`;
 
   let srcDesc = "Farm Average (no zone sensor override)";
   if (zs.source === "zone_sensor") {
@@ -1407,6 +1414,39 @@ function loadRecommendedRunIntoBuilder(group) {
   toast("Loaded recommended cycle into Run Builder — review & tap Start");
 }
 
+function renderPlantSlotChips() {
+  const wrap = byId("plant-slot-chips");
+  const bar = byId("plant-area-summary");
+  if (!wrap) return;
+  const allowed = (state.user && state.user.allowed_zones) || [1, 2, 3, 4, 5, 6];
+  const btns = [];
+  allowed.forEach((z) => {
+    const hasA = state.plantSlots.has(`${z}a`);
+    const hasB = state.plantSlots.has(`${z}b`);
+    btns.push(`<button type="button" class="chip ${hasA ? "selected-green" : ""}" data-pslot="${z}a">Z${z}a</button>`);
+    btns.push(`<button type="button" class="chip ${hasB ? "selected-green" : ""}" data-pslot="${z}b">Z${z}b</button>`);
+  });
+  wrap.innerHTML = btns.join("");
+  wrap.querySelectorAll("[data-pslot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const slot = btn.getAttribute("data-pslot");
+      if (state.plantSlots.has(slot)) state.plantSlots.delete(slot);
+      else state.plantSlots.add(slot);
+      renderPlantSlotChips();
+    });
+  });
+
+  if (!bar) return;
+  if (state.plantSlots.size === 0) {
+    bar.textContent = "Select one or more subzones above (each subzone ≈ 0.49 ac / 0.20 ha).";
+    return;
+  }
+  const ordered = Array.from(state.plantSlots).sort();
+  const totalHa = ordered.length * 0.1965;
+  const totalAc = totalHa * 2.47105;
+  bar.textContent = `Selected: ${ordered.map((s) => "Z" + s).join(", ")} — ${totalAc.toFixed(2)} acres (${totalHa.toFixed(2)} ha · ${ordered.length} valve${ordered.length > 1 ? "s" : ""})`;
+}
+
 async function loadCropSchedulesAndPlantings() {
   try {
     const [sData, advData] = await Promise.all([
@@ -1422,17 +1462,38 @@ async function loadCropSchedulesAndPlantings() {
     if (!byId("plant-sow-date").value) {
       byId("plant-sow-date").value = new Date().toISOString().slice(0, 10);
     }
+    renderPlantSlotChips();
     renderSelectedScheduleSteps();
 
     const plantings = advData.plantings || [];
+    // Compute total planted acreage per crop
+    const cropTotals = {};
+    plantings.forEach((p) => {
+      const cShort = (p.crop_name || "").split("—")[0].trim() + (p.variety ? ` (${p.variety})` : "");
+      const ac = Number(p.area_ha || 0.393) * 2.47105;
+      if (!cropTotals[cShort]) cropTotals[cShort] = { ac: 0, tags: [] };
+      cropTotals[cShort].ac += ac;
+      cropTotals[cShort].tags.push(`Z${p.zone}${p.subzone === "both" ? "" : p.subzone}`);
+    });
+    const sumEl = byId("plantings-acreage-summary");
+    if (sumEl) {
+      const entries = Object.entries(cropTotals);
+      sumEl.innerHTML = entries.length === 0
+        ? ""
+        : entries
+            .map(([cname, info]) => `<span class="status-pill ok">${escHtml(cname)}: ${info.ac.toFixed(2)} ac (${escHtml(info.tags.join(", "))})</span>`)
+            .join("");
+    }
+
     byId("plantings-table-body").innerHTML = plantings.length === 0
-      ? `<tr><td colspan="5" class="muted">No zones tagged yet. Tag Zone 1 with Watermelon above to try it out!</td></tr>`
+      ? `<tr><td colspan="5" class="muted">No crop blocks tagged yet. Select subzones above (e.g. Z1a + Z1b + Z2a for ~1.5 acres) and tap + Tag Selected Block.</td></tr>`
       : plantings
           .map((p) => {
-            const zTag = `Z${p.zone}${p.subzone === "both" ? " (0.4 ha)" : p.subzone + " (0.2 ha)"}`;
+            const ac = (Number(p.area_ha || 0.393) * 2.47105).toFixed(2);
+            const zTag = `Z${p.zone}${p.subzone === "both" ? "" : p.subzone}`;
             return `
               <tr>
-                <td><strong>${escHtml(zTag)}</strong></td>
+                <td><strong>${escHtml(zTag)}</strong><div class="muted">${ac} ac (${Number(p.area_ha || 0.393).toFixed(2)} ha)</div></td>
                 <td>${escHtml(p.crop_name)}${p.variety ? `<div class="muted">${escHtml(p.variety)}</div>` : ""}</td>
                 <td>${escHtml(p.sow_date)}</td>
                 <td><strong>Day ${p.das}</strong> / ${p.total_days}<div class="muted">${escHtml(p.current_stage)}</div></td>
@@ -1512,11 +1573,14 @@ async function loadZoneConfigs() {
     const zones = data.zones || {};
     byId("zone-config-body").innerHTML = [1, 2, 3, 4, 5, 6]
       .map((z) => {
-        const cfg = zones[String(z)] || { zone: z, crop: "Vegetables", soil_sensor_entity: "" };
+        const cfg = zones[String(z)] || { zone: z, crop: "", crop_a: "", crop_b: "", soil_sensor_entity: "" };
+        const ca = cfg.crop_a !== undefined ? cfg.crop_a : cfg.crop || "";
+        const cb = cfg.crop_b !== undefined ? cfg.crop_b : cfg.crop || "";
         return `
           <tr>
             <td><strong>Z${z}</strong></td>
-            <td><input type="text" id="zc-crop-${z}" value="${escHtml(cfg.crop || "")}" placeholder="Crop name" /></td>
+            <td><input type="text" id="zc-cropa-${z}" value="${escHtml(ca)}" placeholder="Z${z}a crop" /></td>
+            <td><input type="text" id="zc-cropb-${z}" value="${escHtml(cb)}" placeholder="Z${z}b crop" /></td>
             <td><input type="text" id="zc-sensor-${z}" value="${escHtml(cfg.soil_sensor_entity || "")}" placeholder="e.g. sensor.z${z}_soil_moisture" /></td>
             <td><button type="button" class="btn btn-primary btn-sm" data-save-zc="${z}">Save</button></td>
           </tr>`;
@@ -1530,11 +1594,12 @@ async function loadZoneConfigs() {
           await api(`/api/zones/config/${z}`, {
             method: "PATCH",
             body: {
-              crop: byId(`zc-crop-${z}`).value.trim(),
+              crop_a: byId(`zc-cropa-${z}`).value.trim(),
+              crop_b: byId(`zc-cropb-${z}`).value.trim(),
               soil_sensor_entity: byId(`zc-sensor-${z}`).value.trim()
             }
           });
-          toast(`Zone ${z} settings saved`);
+          toast(`Zone ${z} (a & b) settings saved`);
           await refreshStatus();
         } catch (err) {
           toast(err.message, true);
@@ -2034,23 +2099,29 @@ function wireEvents() {
   byId("view-schedule-select").addEventListener("change", renderSelectedScheduleSteps);
 
   byId("btn-save-planting").addEventListener("click", async () => {
-    const zone = Number(byId("plant-zone").value);
-    const subzone = byId("plant-subzone").value;
+    const slots = Array.from(state.plantSlots).sort();
     const schedule_id = Number(byId("plant-schedule").value);
     const sow_date = byId("plant-sow-date").value;
     const variety = byId("plant-variety").value.trim();
+    if (slots.length === 0) return toast("Select at least one subzone (e.g. Z1a, Z1b, Z2a)", true);
     if (!schedule_id || !sow_date) return toast("Select a crop schedule and sow date", true);
     try {
-      await api("/api/crops/plantings", {
+      await api("/api/crops/plantings/batch", {
         method: "POST",
-        body: { zone, subzone, schedule_id, sow_date, variety }
+        body: { slots, schedule_id, sow_date, variety }
       });
+      const ac = (slots.length * 0.1965 * 2.47105).toFixed(2);
       byId("plant-variety").value = "";
-      toast(`Tagged Zone ${zone}${subzone === "both" ? "" : subzone} (sown ${sow_date})`);
+      toast(`Tagged ${slots.map((s) => "Z" + s).join(", ")} (${ac} ac, sown ${sow_date})`);
       await Promise.all([loadCropSchedulesAndPlantings(), refreshStatus()]);
     } catch (err) {
       toast(err.message, true);
     }
+  });
+
+  byId("btn-clear-plant-slots").addEventListener("click", () => {
+    state.plantSlots.clear();
+    renderPlantSlotChips();
   });
 
   byId("btn-upload-csv").addEventListener("click", async () => {

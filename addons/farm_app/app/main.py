@@ -30,7 +30,7 @@ from .db import ROLES, FarmDB
 from .ha_bridge import VALID_SKY_SCENES, HABridge
 
 STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
-APP_VERSION = "1.6.3"
+APP_VERSION = "1.7.0"
 
 
 # ---------- Request Models ----------
@@ -130,6 +130,8 @@ class FertiliserUpdateReq(BaseModel):
 class ZoneConfigUpdateReq(BaseModel):
     label: str | None = Field(default=None, min_length=1, max_length=40)
     crop: str | None = Field(default=None, max_length=60)
+    crop_a: str | None = Field(default=None, max_length=60)
+    crop_b: str | None = Field(default=None, max_length=60)
     soil_sensor_entity: str | None = Field(default=None, max_length=120)
     dry_pct: float | None = Field(default=None, ge=0, le=80)
     wet_pct: float | None = Field(default=None, ge=10, le=100)
@@ -172,6 +174,15 @@ class CropScheduleCsvImportReq(BaseModel):
 class ZonePlantingReq(BaseModel):
     zone: int = Field(ge=1, le=6)
     subzone: str = Field(default="both", pattern="^(both|a|b)$")
+    schedule_id: int = Field(ge=1)
+    sow_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    variety: str = Field(default="", max_length=80)
+    notes: str = Field(default="", max_length=300)
+
+
+class BatchPlantingReq(BaseModel):
+    """Tag any multi-subzone acreage block (e.g. ['1a', '1b', '2a'] = ~1.5 acres) in one action."""
+    slots: list[str] = Field(min_length=1, max_length=12)
     schedule_id: int = Field(ge=1)
     sow_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     variety: str = Field(default="", max_length=80)
@@ -738,6 +749,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             zone,
             label=body.label,
             crop=body.crop,
+            crop_a=body.crop_a,
+            crop_b=body.crop_b,
             soil_sensor_entity=body.soil_sensor_entity,
             dry_pct=body.dry_pct,
             wet_pct=body.wet_pct,
@@ -877,6 +890,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"{z_tag} -> {planting['crop_name']} (sown {body.sow_date})",
         )
         return {"planting": planting}
+
+    @app.post("/api/crops/plantings/batch", status_code=201)
+    def set_batch_plantings(
+        body: BatchPlantingReq,
+        user: dict[str, Any] = Depends(require_roles("admin", "controller")),
+    ) -> dict[str, Any]:
+        req_zones = sorted({int(s[0]) for s in body.slots if s and s[0].isdigit()})
+        ensure_zones_allowed(user, req_zones)
+        try:
+            plantings = db.set_crop_block_plantings(
+                slots=body.slots,
+                schedule_id=body.schedule_id,
+                sow_date=body.sow_date,
+                variety=body.variety,
+                notes=body.notes,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        tags = [f"Z{p['zone']}{'' if p['subzone'] == 'both' else p['subzone']}" for p in plantings]
+        cname = plantings[0]["crop_name"] if plantings else ""
+        db.log_audit(
+            user["real_username"],
+            user["role"],
+            "tag_crop_block",
+            f"{', '.join(tags)} -> {cname} (sown {body.sow_date})",
+        )
+        return {"plantings": plantings}
 
     @app.delete("/api/crops/plantings/{planting_id}")
     def delete_planting(

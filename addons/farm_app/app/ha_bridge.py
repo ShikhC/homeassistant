@@ -672,11 +672,16 @@ class HABridge:
                     direct_values.append(moisture)
 
             lf = last_fert.get(z)
+            crop_a = cfg.get("crop_a") if cfg.get("crop_a") is not None else cfg["crop"]
+            crop_b = cfg.get("crop_b") if cfg.get("crop_b") is not None else cfg["crop"]
             per_zone[zk] = {
                 "zone": z,
                 "label": cfg["label"],
                 "crop": cfg["crop"],
+                "crop_a": crop_a,
+                "crop_b": crop_b,
                 "area_ha": cfg["area_ha"],
+                "area_acres": round(float(cfg["area_ha"]) * 2.47105, 2),
                 "soil_sensor_entity": eid,
                 "dry_pct": cfg["dry_pct"],
                 "wet_pct": cfg["wet_pct"],

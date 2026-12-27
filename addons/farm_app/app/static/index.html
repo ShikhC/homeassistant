@@ -532,8 +532,9 @@
               <thead>
                 <tr>
                   <th>Zone</th>
-                  <th>Crop Label</th>
-                  <th>Dedicated HA Soil Sensor Entity</th>
+                  <th>Subzone a (~0.5 ac)</th>
+                  <th>Subzone b (~0.5 ac)</th>
+                  <th>Dedicated HA Soil Sensor</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -552,27 +553,14 @@
             Tag each zone (0.4 ha) or subzone (0.2 ha) with a crop and sowing date. Doses from the schedule auto-scale by <strong>0.5×</strong> for individual subzones and suggest upcoming single-nutrient runs.
           </p>
 
-          <h3>1. Tag Zone / Subzone with Crop &amp; Sow Date</h3>
+          <h3>1. Tag Crop Block (Multi-Subzone · ~0.5 Acre per Subzone)</h3>
+          <p class="muted" style="margin:0 0 8px">
+            Tap any combination of subzones to match your exact planted area (e.g. <strong>Z1a + Z1b + Z2a = ~1.5 acres</strong>). Each subzone is <strong>0.197 ha (~0.49 ac)</strong>.
+          </p>
+          <div id="plant-slot-chips" class="chip-group"></div>
+          <div id="plant-area-summary" class="plan-summary-bar" style="margin:6px 0 10px">Select one or more subzones above (each subzone ≈ 0.49 ac / 0.20 ha).</div>
+
           <div class="form-row">
-            <div>
-              <label class="field-label" for="plant-zone">Zone</label>
-              <select id="plant-zone">
-                <option value="1">Zone 1</option>
-                <option value="2">Zone 2</option>
-                <option value="3">Zone 3</option>
-                <option value="4">Zone 4</option>
-                <option value="5">Zone 5</option>
-                <option value="6">Zone 6</option>
-              </select>
-            </div>
-            <div>
-              <label class="field-label" for="plant-subzone">Subzone</label>
-              <select id="plant-subzone">
-                <option value="both">Whole Zone (a+b · 0.4 ha)</option>
-                <option value="a">Subzone a (0.2 ha)</option>
-                <option value="b">Subzone b (0.2 ha)</option>
-              </select>
-            </div>
             <div>
               <label class="field-label" for="plant-schedule">Crop Schedule</label>
               <select id="plant-schedule"></select>
@@ -586,15 +574,22 @@
               <input id="plant-variety" type="text" placeholder="e.g. Sugar Baby" />
             </div>
           </div>
-          <button id="btn-save-planting" type="button" class="btn btn-primary btn-sm" style="margin-top:10px;margin-bottom:14px">
-            + Tag Zone / Subzone
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px">
+            <button id="btn-save-planting" type="button" class="btn btn-primary btn-sm">
+              + Tag Selected Block
+            </button>
+            <button id="btn-clear-plant-slots" type="button" class="btn btn-ghost btn-sm">
+              Clear Selection
+            </button>
+          </div>
+
+          <div id="plantings-acreage-summary" class="pill-row" style="margin:0 0 10px"></div>
 
           <div class="table-wrap" style="margin-bottom:16px">
             <table>
               <thead>
                 <tr>
-                  <th>Zone</th>
+                  <th>Zone / Area</th>
                   <th>Crop &amp; Variety</th>
                   <th>Sown</th>
                   <th>Day / Stage</th>
