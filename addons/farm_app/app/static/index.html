@@ -157,6 +157,16 @@
           </div>
         </div>
 
+        <!-- Crop Fertigation Advisor (Upcoming / Due Cycles) -->
+        <div id="card-crop-advisor" class="card hidden">
+          <h2>
+            <span>Crop Fertigation Advisor</span>
+            <span id="advisor-subtitle" class="muted" style="font-weight:500;font-size:0.78rem"></span>
+          </h2>
+          <div id="advisor-recommended-list" class="advisor-list"></div>
+          <div id="advisor-upcoming-list" class="advisor-upcoming"></div>
+        </div>
+
         <!-- Role-Layered Contextual Strip: Schedule Story (Controller & Admin) -->
         <div id="card-schedule-story" class="card hidden">
           <h2>Daily Schedule &amp; Automation</h2>
@@ -439,6 +449,110 @@
             <button id="btn-kill-on" class="btn btn-primary">Allow 7.5 hp Pump</button>
             <button id="btn-kill-off" class="btn btn-danger">Kill 7.5 hp Pump (Lock Off)</button>
             <button id="btn-clear-fault-admin" class="btn btn-accent">Clear Latched Fault</button>
+          </div>
+        </div>
+
+        <!-- Admin + Controller: Crop Fertigation Schedules & Zone/Subzone Tagging -->
+        <div id="sec-crop-schedules" class="card hidden">
+          <h2>Crop Fertigation Schedules &amp; Zone Tagging</h2>
+          <p class="muted" style="margin-top:0">
+            Tag each zone (0.4 ha) or subzone (0.2 ha) with a crop and sowing date. Doses from the schedule auto-scale by <strong>0.5×</strong> for individual subzones and suggest upcoming single-nutrient runs.
+          </p>
+
+          <h3>1. Tag Zone / Subzone with Crop &amp; Sow Date</h3>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="plant-zone">Zone</label>
+              <select id="plant-zone">
+                <option value="1">Zone 1</option>
+                <option value="2">Zone 2</option>
+                <option value="3">Zone 3</option>
+                <option value="4">Zone 4</option>
+                <option value="5">Zone 5</option>
+                <option value="6">Zone 6</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="plant-subzone">Subzone</label>
+              <select id="plant-subzone">
+                <option value="both">Whole Zone (a+b · 0.4 ha)</option>
+                <option value="a">Subzone a (0.2 ha)</option>
+                <option value="b">Subzone b (0.2 ha)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="plant-schedule">Crop Schedule</label>
+              <select id="plant-schedule"></select>
+            </div>
+            <div>
+              <label class="field-label" for="plant-sow-date">Sow / Start Date</label>
+              <input id="plant-sow-date" type="date" />
+            </div>
+            <div>
+              <label class="field-label" for="plant-variety">Variety (optional)</label>
+              <input id="plant-variety" type="text" placeholder="e.g. Sugar Baby" />
+            </div>
+          </div>
+          <button id="btn-save-planting" type="button" class="btn btn-primary btn-sm" style="margin-top:10px;margin-bottom:14px">
+            + Tag Zone / Subzone
+          </button>
+
+          <div class="table-wrap" style="margin-bottom:16px">
+            <table>
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th>Crop &amp; Variety</th>
+                  <th>Sown</th>
+                  <th>Day / Stage</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="plantings-table-body"></tbody>
+            </table>
+          </div>
+
+          <h3>2. Upload Crop Fertigation Schedule (CSV)</h3>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="csv-crop-name">Crop Schedule Name</label>
+              <input id="csv-crop-name" type="text" placeholder="e.g. Tomato — Open Field (Moradabad)" />
+            </div>
+            <div>
+              <label class="field-label" for="csv-crop-desc">Description</label>
+              <input id="csv-crop-desc" type="text" placeholder="e.g. 90-day drip schedule per 0.4 ha zone" />
+            </div>
+            <div>
+              <label class="field-label" for="csv-file-input">CSV File</label>
+              <input id="csv-file-input" type="file" accept=".csv,text/csv" />
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+            <button id="btn-upload-csv" type="button" class="btn btn-accent btn-sm">Upload CSV Schedule</button>
+            <button id="btn-download-sample-csv" type="button" class="btn btn-ghost btn-sm">Download Watermelon Sample CSV</button>
+          </div>
+
+          <h3>3. Saved Crop Schedules (Inspect Stages)</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+            <select id="view-schedule-select" style="max-width:360px"></select>
+            <button id="btn-download-selected-csv" type="button" class="btn btn-ghost btn-sm">Export CSV</button>
+          </div>
+          <div id="schedule-desc-text" class="muted" style="margin-bottom:8px"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Days</th>
+                  <th>Stage</th>
+                  <th>Every</th>
+                  <th>Nutrient</th>
+                  <th>Dose / 0.4 ha</th>
+                  <th>Water</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody id="schedule-steps-body"></tbody>
+            </table>
           </div>
         </div>
 

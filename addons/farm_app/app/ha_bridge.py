@@ -833,6 +833,7 @@ class HABridge:
 
         last_done = self._enrich_run_for_zones(self.db.get_last_completed_run(), allowed)
         snap["last_run"] = last_done
+        snap["crop_advisor"] = self.db.crop_suggestions(sorted(allowed))
 
         if active_run and active_run.get("is_preview"):
             snap["state"] = "running"

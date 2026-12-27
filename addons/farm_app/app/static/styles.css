@@ -768,3 +768,59 @@ tr:last-child td { border-bottom: none; }
   color: #d1fae5;
   margin: 10px 0;
 }
+
+/* ---------- Crop Fertigation Advisor Cards ---------- */
+.advisor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.advisor-card {
+  background: rgba(11, 18, 32, 0.62);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+
+.advisor-card.due-overdue {
+  border-color: rgba(249, 115, 22, 0.65);
+  background: rgba(124, 45, 18, 0.26);
+}
+
+.advisor-card.due-today {
+  border-color: rgba(16, 185, 129, 0.65);
+  background: rgba(6, 78, 59, 0.28);
+}
+
+.advisor-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.advisor-zones-line {
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  margin: 6px 0 4px;
+}
+
+.advisor-upcoming {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+input[type="date"],
+input[type="file"] {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(11, 18, 32, 0.85);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-family: inherit;
+}

@@ -369,6 +369,102 @@ def test_per_zone_run_plan_mixed_water_modes_and_single_nutrient(client: TestCli
     assert sub_items[(4, "a")]["water_target_l"] == pytest.approx(1816.7, abs=5.0)
 
 
+def test_crop_fertigation_schedules_csv_subzone_scaling_and_suggestions(client: TestClient):
+    admin_hdr = _login(client, "admin", "adminpassword")
+
+    # 1. Default Moradabad Open-Field Watermelon schedule is seeded & downloadable as CSV
+    scheds = client.get("/api/crops/schedules", headers=admin_hdr).json()["schedules"]
+    assert len(scheds) >= 1
+    wm = scheds[0]
+    assert "Watermelon" in wm["name"]
+    csv_resp = client.get(f"/api/crops/schedules/{wm['id']}/csv", headers=admin_hdr)
+    assert csv_resp.status_code == 200
+    assert "Calcium Nitrate" in csv_resp.text and "SOP 0-0-50" in csv_resp.text
+
+    # 2. Upload custom CSV schedule (Admin/Controller allowed; Caretaker/Viewer 403)
+    client.post(
+        "/api/users",
+        headers=admin_hdr,
+        json={"username": "care_crop", "display_name": "Care", "role": "caretaker", "password": "password123"},
+    )
+    client.post(
+        "/api/users",
+        headers=admin_hdr,
+        json={"username": "ten_crop", "display_name": "Tenant Z1", "role": "viewer", "password": "password123", "allowed_zones": [1]},
+    )
+    care_hdr = _login(client, "care_crop", "password123")
+    ten_hdr = _login(client, "ten_crop", "password123")
+
+    sample_csv = (
+        "stage_name,day_from,day_to,every_n_days,fertiliser_type,dose_per_zone,unit,water_litres,notes\n"
+        "Starter,1,20,4,MAP 12-61-0,2.0,kg,1800,Rooting\n"
+        "Fruiting,21,60,3,SOP 0-0-50,4.0,kg,3000,Quality\n"
+    )
+    assert client.post(
+        "/api/crops/schedules/import-csv",
+        headers=care_hdr,
+        json={"name": "Tomato Test", "csv_text": sample_csv},
+    ).status_code == 403
+    imp = client.post(
+        "/api/crops/schedules/import-csv",
+        headers=admin_hdr,
+        json={"name": "Tomato Test", "description": "Uploaded CSV", "csv_text": sample_csv},
+    )
+    assert imp.status_code == 201, imp.text
+    assert len(imp.json()["schedule"]["steps"]) == 2
+
+    # 3. Tag Z1 (whole, 0.4 ha) and Z2a (subzone a, 0.2 ha) with Watermelon at Day 39 (Flowering & Fruit Set)
+    ref_date = dt.date(2027, 3, 25)
+    sow_date = (ref_date - dt.timedelta(days=38)).isoformat()  # DAS = 39 -> Flowering & Fruit Set (Day 36-50)
+    assert client.post(
+        "/api/crops/plantings",
+        headers=admin_hdr,
+        json={"zone": 1, "subzone": "both", "schedule_id": wm["id"], "sow_date": sow_date, "variety": "Sugar Baby"},
+    ).status_code == 201
+    assert client.post(
+        "/api/crops/plantings",
+        headers=admin_hdr,
+        json={"zone": 2, "subzone": "a", "schedule_id": wm["id"], "sow_date": sow_date, "variety": "Madhubala"},
+    ).status_code == 201
+
+    sug = client.get(f"/api/crops/suggestions?date={ref_date.isoformat()}", headers=admin_hdr).json()
+    assert len(sug["plantings"]) == 2
+    assert sug["plantings"][0]["das"] == 39
+    assert sug["plantings"][0]["current_stage"] == "Flowering & Fruit Set"
+
+    # Single-nutrient grouping for Calcium Nitrate: Z1 = 3.5 kg (full) + Z2a = 1.75 kg (0.5x subzone!) = 5.25 kg
+    ca_group = next(g for g in sug["recommended_runs"] if g["fertiliser_type"] == "Calcium Nitrate")
+    assert ca_group["total_dose"] == pytest.approx(5.25, abs=0.01)
+    by_tag = {z["zone_tag"]: z for z in ca_group["zones"]}
+    assert by_tag["Z1"]["dose"] == pytest.approx(3.5, abs=0.01)
+    assert by_tag["Z1"]["water_litres"] == pytest.approx(3000.0, abs=1.0)
+    assert by_tag["Z2a"]["dose"] == pytest.approx(1.75, abs=0.01)
+    assert by_tag["Z2a"]["water_litres"] == pytest.approx(1500.0, abs=1.0)
+
+    # 4. Tenant restricted to Zone 1 only sees Z1 planting & suggestions (zero leakage of Z2a)
+    ten_sug = client.get(f"/api/crops/suggestions?date={ref_date.isoformat()}", headers=ten_hdr).json()
+    assert [p["zone"] for p in ten_sug["plantings"]] == [1]
+    assert all(it["zone"] == 1 for it in ten_sug["items"])
+
+    # 5. Once Calcium Nitrate is logged for Zone 1 today, Z1 advances +4 days (upcoming) while Z2a remains due!
+    client.app.state.db.log_fertigation(
+        zones=[1],
+        fertiliser_type="Calcium Nitrate",
+        target_kg=3.5,
+        actual_kg=3.5,
+        water_litres=3000.0,
+        triggered_by="admin",
+        source="app",
+        status="completed",
+        ts=f"{ref_date.isoformat()}T08:00:00+00:00",
+    )
+    sug2 = client.get(f"/api/crops/suggestions?date={ref_date.isoformat()}", headers=admin_hdr).json()
+    z1_ca = next(it for it in sug2["items"] if it["zone_tag"] == "Z1" and it["fertiliser_type"] == "Calcium Nitrate")
+    z2a_ca = next(it for it in sug2["items"] if it["zone_tag"] == "Z2a" and it["fertiliser_type"] == "Calcium Nitrate")
+    assert z1_ca["status"] == "upcoming" and z1_ca["due_in_days"] == 4
+    assert z2a_ca["status"] in ("due_today", "overdue")
+
+
 def test_user_disable_and_password_change(client: TestClient):
     admin_hdr = _login(client, "admin", "adminpassword")
     created = client.post(

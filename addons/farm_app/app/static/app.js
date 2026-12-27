@@ -20,6 +20,7 @@ const state = {
   chartDays: 30,
   lastFertRecords: [],
   fertilisers: [],
+  cropSchedules: [],
   scheduleLoaded: false,
   safetyLoaded: false,
   weatherExpanded: false
@@ -246,6 +247,7 @@ function applyRoleVisibility() {
   byId("sec-safety").classList.toggle("hidden", !isAdmin);
   byId("sec-ferts").classList.toggle("hidden", !isAdmin);
   byId("sec-users").classList.toggle("hidden", !isAdmin);
+  byId("sec-crop-schedules").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-schedule").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-audit").classList.toggle("hidden", !["admin", "controller"].includes(role));
 }
@@ -595,6 +597,8 @@ function renderLiveStatus() {
     state.showSubzones
   );
 
+  renderCropAdvisor(f.crop_advisor);
+
   // Schedule story (Controller & Admin)
   if (f.schedule && ["admin", "controller"].includes(state.user.role)) {
     const s = f.schedule;
@@ -692,6 +696,28 @@ function openZoneDrawer(z, sub = "both") {
     ? `${escHtml(lf.fertiliser_type)} (${fmt(lf.actual_kg ?? lf.target_kg, 1)} ${escHtml(lf.unit || "kg")}) on ${escHtml(String(lf.ts || "").slice(0, 10))}`
     : "None logged yet";
 
+  // Check if this zone/subzone has an active crop planting & next fertigation due
+  const adv = f.crop_advisor || {};
+  const zPlantings = (adv.plantings || []).filter((p) => Number(p.zone) === z && (sub === "both" || p.subzone === "both" || p.subzone === sub));
+  const zNextItems = (adv.items || []).filter((it) => Number(it.zone) === z && (sub === "both" || it.subzone === "both" || it.subzone === sub));
+  let cropBlock = "";
+  if (zPlantings.length > 0) {
+    const p = zPlantings[0];
+    const nextIt = zNextItems[0];
+    const nextDesc = nextIt
+      ? (nextIt.fertiliser_type
+          ? `Next due (${nextIt.due_in_days <= 0 ? "NOW" : "in " + nextIt.due_in_days + "d"}): ${escHtml(nextIt.fertiliser_type)} ${nextIt.dose} ${escHtml(nextIt.unit)}`
+          : `Stage guidance: Water only (${Math.round(nextIt.water_litres)} L)`)
+      : "No upcoming fertigation";
+    cropBlock = `
+      <div class="metric-box" style="margin-bottom:10px;border-color:rgba(16,185,129,0.45)">
+        <div class="metric-label">Crop Cycle · Day ${p.das} / ${p.total_days}</div>
+        <div style="font-weight:800;margin-top:2px">${escHtml(p.crop_name)}${p.variety ? " (" + escHtml(p.variety) + ")" : ""}</div>
+        <div class="muted" style="font-size:0.78rem">Stage: <strong>${escHtml(p.current_stage)}</strong> · Sown ${escHtml(p.sow_date)}</div>
+        <div class="muted" style="font-size:0.78rem;margin-top:3px">${nextDesc}</div>
+      </div>`;
+  }
+
   const canControl = ["admin", "controller", "caretaker"].includes(state.user.role);
   const actionsHtml = canControl
     ? `
@@ -704,6 +730,7 @@ function openZoneDrawer(z, sub = "both") {
 
   byId("drawer-body").innerHTML = `
     ${runBlock}
+    ${cropBlock}
     <div class="grid-2">
       <div class="metric-box">
         <div class="metric-label">Soil Humidity</div>
@@ -1098,14 +1125,209 @@ function renderFertLedger() {
     .join("");
 }
 
+// ---------- Crop Fertigation Advisor & Schedule Manager ----------
+
+function renderCropAdvisor(advisor) {
+  const card = byId("card-crop-advisor");
+  if (!card) return;
+  const plantings = (advisor && advisor.plantings) || [];
+  const recRuns = (advisor && advisor.recommended_runs) || [];
+  const items = (advisor && advisor.items) || [];
+  const canEdit = ["admin", "controller"].includes(state.user.role);
+  const canRun = ["admin", "controller", "caretaker"].includes(state.user.role);
+
+  if (plantings.length === 0) {
+    if (canEdit) {
+      card.classList.remove("hidden");
+      byId("advisor-subtitle").textContent = "No crops tagged yet";
+      byId("advisor-recommended-list").innerHTML = `
+        <div class="muted">
+          Tag a zone or subzone with <strong>Watermelon — Open Field (Moradabad Zaid)</strong> (or upload your own CSV) in <strong>Settings → Crop Fertigation Schedules</strong> to get daily fertigation suggestions.
+        </div>`;
+      byId("advisor-upcoming-list").innerHTML = "";
+    } else {
+      card.classList.add("hidden");
+    }
+    return;
+  }
+
+  card.classList.remove("hidden");
+  byId("advisor-subtitle").textContent = `${plantings.length} active crop cycle${plantings.length > 1 ? "s" : ""}`;
+
+  const recEl = byId("advisor-recommended-list");
+  if (recRuns.length === 0) {
+    recEl.innerHTML = `<div class="muted">All tagged crops are up to date for the next 2 days.</div>`;
+  } else {
+    recEl.innerHTML = recRuns
+      .map((g, idx) => {
+        const dueCls = g.status === "overdue" ? "due-overdue" : g.status === "due_today" ? "due-today" : "";
+        const pillCls = g.status === "overdue" ? "warn" : g.status === "due_today" ? "ok" : "info";
+        const dueLbl = g.earliest_due_in_days < 0
+          ? `Overdue (${Math.abs(g.earliest_due_in_days)}d)`
+          : g.earliest_due_in_days === 0
+            ? "Due Today"
+            : `In ${g.earliest_due_in_days}d`;
+        const title = g.fertiliser_type
+          ? `${g.fertiliser_type} — ${fmt(g.total_dose, 2)} ${g.unit}`
+          : `Water-Only Ripening Taper (${Math.round(g.total_water_litres).toLocaleString()} L)`;
+        const zLines = g.zones
+          .map((z) => {
+            const dosePart = z.fertiliser_type ? `<strong>${z.dose} ${escHtml(z.unit)}</strong> + ` : "";
+            return `${escHtml(z.zone_tag)} (Day ${z.das} · ${escHtml(z.stage_name)}: ${dosePart}${Math.round(z.water_litres).toLocaleString()} L)`;
+          })
+          .join(" · ");
+        return `
+          <div class="advisor-card ${dueCls}">
+            <div class="advisor-card-top">
+              <strong>${escHtml(title)}</strong>
+              <span class="status-pill ${pillCls}">${dueLbl}</span>
+            </div>
+            <div class="advisor-zones-line">${zLines}</div>
+            ${
+              canRun
+                ? `<button type="button" class="btn btn-primary btn-sm" style="margin-top:6px" data-load-rec="${idx}">Load into Run Builder →</button>`
+                : ""
+            }
+          </div>`;
+      })
+      .join("");
+
+    if (canRun) {
+      recEl.querySelectorAll("[data-load-rec]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const g = recRuns[Number(btn.getAttribute("data-load-rec"))];
+          if (!g) return;
+          loadRecommendedRunIntoBuilder(g);
+        });
+      });
+    }
+  }
+
+  // Later upcoming items (> 2 days out)
+  const later = items.filter((it) => it.due_in_days > 2).slice(0, 6);
+  byId("advisor-upcoming-list").innerHTML = later.length === 0
+    ? ""
+    : `<strong>Coming up later:</strong> ` + later
+        .map((it) => `${escHtml(it.zone_tag)} in ${it.due_in_days}d (${escHtml(it.fertiliser_type || "Water only")} ${it.dose > 0 ? it.dose + it.unit : ""})`)
+        .join(" · ");
+}
+
+function loadRecommendedRunIntoBuilder(group) {
+  const fSel = byId("plan-fert-select");
+  if (group.fertiliser_type) {
+    // Ensure option exists or select it
+    fSel.value = group.fertiliser_type;
+    if (fSel.value !== group.fertiliser_type) {
+      const opt = document.createElement("option");
+      opt.value = group.fertiliser_type;
+      opt.textContent = group.fertiliser_type;
+      opt.setAttribute("data-unit", group.unit || "kg");
+      fSel.appendChild(opt);
+      fSel.value = group.fertiliser_type;
+    }
+    syncSelectedFertUnit();
+    byId("plan-fert-unit").value = group.unit || "kg";
+  } else {
+    fSel.value = "";
+    syncSelectedFertUnit();
+  }
+
+  state.planItems = group.zones.map((z) => ({
+    zone: Number(z.zone),
+    subzone: z.subzone || "both",
+    water_mode: "litres",
+    water_litres: Math.max(100, Math.round(Number(z.water_litres || 1500))),
+    water_minutes: 10,
+    fert_target: Number(z.dose || 0)
+  }));
+  const stages = [...new Set(group.zones.map((z) => `${z.zone_tag} Day ${z.das} (${z.stage_name})`))].join("; ");
+  byId("plan-notes-input").value = `Crop advisor: ${stages}`.slice(0, 290);
+  renderPlanBuilder();
+  switchTab("control");
+  toast("Loaded recommended cycle into Run Builder — review & tap Start");
+}
+
+async function loadCropSchedulesAndPlantings() {
+  try {
+    const [sData, advData] = await Promise.all([
+      api("/api/crops/schedules"),
+      api("/api/crops/suggestions")
+    ]);
+    state.cropSchedules = sData.schedules || [];
+    const opts = state.cropSchedules
+      .map((s) => `<option value="${s.id}">${escHtml(s.name)} (${(s.steps || []).length} steps)</option>`)
+      .join("");
+    byId("plant-schedule").innerHTML = opts;
+    byId("view-schedule-select").innerHTML = opts;
+    if (!byId("plant-sow-date").value) {
+      byId("plant-sow-date").value = new Date().toISOString().slice(0, 10);
+    }
+    renderSelectedScheduleSteps();
+
+    const plantings = advData.plantings || [];
+    byId("plantings-table-body").innerHTML = plantings.length === 0
+      ? `<tr><td colspan="5" class="muted">No zones tagged yet. Tag Zone 1 with Watermelon above to try it out!</td></tr>`
+      : plantings
+          .map((p) => {
+            const zTag = `Z${p.zone}${p.subzone === "both" ? " (0.4 ha)" : p.subzone + " (0.2 ha)"}`;
+            return `
+              <tr>
+                <td><strong>${escHtml(zTag)}</strong></td>
+                <td>${escHtml(p.crop_name)}${p.variety ? `<div class="muted">${escHtml(p.variety)}</div>` : ""}</td>
+                <td>${escHtml(p.sow_date)}</td>
+                <td><strong>Day ${p.das}</strong> / ${p.total_days}<div class="muted">${escHtml(p.current_stage)}</div></td>
+                <td><button type="button" class="btn btn-ghost btn-sm" data-clear-planting="${p.id}">Clear</button></td>
+              </tr>`;
+          })
+          .join("");
+
+    byId("plantings-table-body").querySelectorAll("[data-clear-planting]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const pid = Number(btn.getAttribute("data-clear-planting"));
+        try {
+          await api(`/api/crops/plantings/${pid}`, { method: "DELETE" });
+          toast("Crop planting cleared");
+          await Promise.all([loadCropSchedulesAndPlantings(), refreshStatus()]);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function renderSelectedScheduleSteps() {
+  const sel = byId("view-schedule-select");
+  if (!sel || !sel.value) return;
+  const sched = state.cropSchedules.find((s) => String(s.id) === String(sel.value));
+  if (!sched) return;
+  byId("schedule-desc-text").textContent = sched.description || "";
+  byId("schedule-steps-body").innerHTML = (sched.steps || [])
+    .map(
+      (st) => `
+      <tr>
+        <td style="white-space:nowrap">Day ${st.day_from}–${st.day_to}</td>
+        <td><strong>${escHtml(st.stage_name)}</strong></td>
+        <td>${st.every_n_days}d</td>
+        <td>${st.fertiliser_type ? escHtml(st.fertiliser_type) : '<span class="muted">Water only</span>'}</td>
+        <td>${st.dose_per_zone > 0 ? `${st.dose_per_zone} ${escHtml(st.unit)}` : "—"}</td>
+        <td>${Math.round(st.water_litres).toLocaleString()} L</td>
+        <td class="muted">${escHtml(st.notes || "")}</td>
+      </tr>`
+    )
+    .join("");
+}
+
 // ---------- Settings / Admin ----------
 
 async function loadSettingsData() {
   const role = state.user.role;
   if (role === "admin") {
-    await Promise.all([loadZoneConfigs(), loadAdminFertilisers(), loadAdminUsers(), loadAuditLog()]);
+    await Promise.all([loadZoneConfigs(), loadCropSchedulesAndPlantings(), loadAdminFertilisers(), loadAdminUsers(), loadAuditLog()]);
   } else if (role === "controller") {
-    await loadAuditLog();
+    await Promise.all([loadCropSchedulesAndPlantings(), loadAuditLog()]);
   }
 }
 
@@ -1612,6 +1834,61 @@ function wireEvents() {
   });
 
   byId("btn-refresh-audit").addEventListener("click", loadAuditLog);
+
+  // Crop Schedule & Planting actions
+  byId("view-schedule-select").addEventListener("change", renderSelectedScheduleSteps);
+
+  byId("btn-save-planting").addEventListener("click", async () => {
+    const zone = Number(byId("plant-zone").value);
+    const subzone = byId("plant-subzone").value;
+    const schedule_id = Number(byId("plant-schedule").value);
+    const sow_date = byId("plant-sow-date").value;
+    const variety = byId("plant-variety").value.trim();
+    if (!schedule_id || !sow_date) return toast("Select a crop schedule and sow date", true);
+    try {
+      await api("/api/crops/plantings", {
+        method: "POST",
+        body: { zone, subzone, schedule_id, sow_date, variety }
+      });
+      byId("plant-variety").value = "";
+      toast(`Tagged Zone ${zone}${subzone === "both" ? "" : subzone} (sown ${sow_date})`);
+      await Promise.all([loadCropSchedulesAndPlantings(), refreshStatus()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  byId("btn-upload-csv").addEventListener("click", async () => {
+    const name = byId("csv-crop-name").value.trim();
+    const description = byId("csv-crop-desc").value.trim();
+    const fileInput = byId("csv-file-input");
+    if (!name) return toast("Enter a crop schedule name", true);
+    if (!fileInput.files || fileInput.files.length === 0) return toast("Choose a .csv file to upload", true);
+    try {
+      const csv_text = await fileInput.files[0].text();
+      await api("/api/crops/schedules/import-csv", {
+        method: "POST",
+        body: { name, description, csv_text }
+      });
+      byId("csv-crop-name").value = "";
+      byId("csv-crop-desc").value = "";
+      fileInput.value = "";
+      toast(`Uploaded crop schedule: ${name}`);
+      await Promise.all([loadCropSchedulesAndPlantings(), refreshStatus()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  byId("btn-download-sample-csv").addEventListener("click", () => {
+    const first = state.cropSchedules[0];
+    if (first) window.open(`/api/crops/schedules/${first.id}/csv`, "_blank");
+  });
+
+  byId("btn-download-selected-csv").addEventListener("click", () => {
+    const sid = byId("view-schedule-select").value;
+    if (sid) window.open(`/api/crops/schedules/${sid}/csv`, "_blank");
+  });
 
   // Change Password
   byId("change-pw-form").addEventListener("submit", async (e) => {

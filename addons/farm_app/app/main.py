@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime as dt
 import pathlib
 import sqlite3
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -24,6 +25,7 @@ from .auth import (
     verify_password,
 )
 from .config import Settings, load_settings
+from .crops import export_schedule_csv, parse_schedule_csv
 from .db import ROLES, FarmDB
 from .ha_bridge import VALID_SKY_SCENES, HABridge
 
@@ -140,6 +142,39 @@ class AppSettingsUpdateReq(BaseModel):
 
 class PreviewRunReq(BaseModel):
     enabled: bool
+
+
+class CropStepReq(BaseModel):
+    stage_name: str = Field(min_length=1, max_length=80)
+    day_from: int = Field(ge=1, le=365)
+    day_to: int = Field(ge=1, le=365)
+    every_n_days: int = Field(default=4, ge=1, le=90)
+    fertiliser_type: str = Field(default="", max_length=80)
+    dose_per_zone: float = Field(default=0.0, ge=0, le=500)
+    unit: str = Field(default="kg", pattern="^(kg|L|l)$")
+    water_litres: float = Field(default=2000.0, ge=0, le=50000)
+    notes: str = Field(default="", max_length=300)
+
+
+class CropScheduleReq(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    description: str = Field(default="", max_length=400)
+    steps: list[CropStepReq] = Field(min_length=1, max_length=60)
+
+
+class CropScheduleCsvImportReq(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    description: str = Field(default="", max_length=400)
+    csv_text: str = Field(min_length=5, max_length=200000)
+
+
+class ZonePlantingReq(BaseModel):
+    zone: int = Field(ge=1, le=6)
+    subzone: str = Field(default="both", pattern="^(both|a|b)$")
+    schedule_id: int = Field(ge=1)
+    sow_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    variety: str = Field(default="", max_length=80)
+    notes: str = Field(default="", max_length=300)
 
 
 class UserCreateReq(BaseModel):
@@ -739,6 +774,119 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Safe visual-only UI preview of an active multi-zone fertigation cycle (never actuates relays)."""
         run = bridge.set_preview_run(body.enabled)
         return {"ok": True, "active": bool(run), "run": run}
+
+    # ---------- Crop Fertigation Schedules, CSV Upload & Advisor ----------
+
+    @app.get("/api/crops/schedules")
+    def list_crop_schedules(_: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+        return {"schedules": db.list_crop_schedules()}
+
+    @app.get("/api/crops/schedules/{schedule_id}/csv")
+    def download_crop_schedule_csv(
+        schedule_id: int, _: dict[str, Any] = Depends(get_current_user)
+    ) -> PlainTextResponse:
+        sched = db.get_crop_schedule(schedule_id)
+        if not sched:
+            raise HTTPException(status_code=404, detail="Crop schedule not found")
+        csv_body = export_schedule_csv(sched["steps"])
+        safe_name = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in sched["name"]).strip("_") or "schedule"
+        return PlainTextResponse(
+            content=csv_body,
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}.csv"'},
+        )
+
+    @app.post("/api/crops/schedules", status_code=201)
+    def save_crop_schedule(
+        body: CropScheduleReq,
+        user: dict[str, Any] = Depends(require_roles("admin", "controller")),
+    ) -> dict[str, Any]:
+        for idx, st in enumerate(body.steps, start=1):
+            if st.day_to < st.day_from:
+                raise HTTPException(status_code=400, detail=f"Step {idx}: day_to must be >= day_from")
+        sched = db.upsert_crop_schedule(
+            name=body.name,
+            description=body.description,
+            steps=[s.model_dump() for s in body.steps],
+        )
+        db.log_audit(user["real_username"], user["role"], "save_crop_schedule", f"{sched['name']} ({len(sched['steps'])} stages)")
+        return {"schedule": sched}
+
+    @app.post("/api/crops/schedules/import-csv", status_code=201)
+    def import_crop_schedule_csv(
+        body: CropScheduleCsvImportReq,
+        user: dict[str, Any] = Depends(require_roles("admin", "controller")),
+    ) -> dict[str, Any]:
+        try:
+            steps = parse_schedule_csv(body.csv_text)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        sched = db.upsert_crop_schedule(name=body.name, description=body.description, steps=steps)
+        db.log_audit(
+            user["real_username"],
+            user["role"],
+            "import_crop_schedule_csv",
+            f"Uploaded CSV '{sched['name']}' ({len(steps)} rows)",
+        )
+        return {"schedule": sched}
+
+    @app.delete("/api/crops/schedules/{schedule_id}")
+    def delete_crop_schedule(
+        schedule_id: int,
+        user: dict[str, Any] = Depends(require_roles("admin")),
+    ) -> dict[str, Any]:
+        if not db.delete_crop_schedule(schedule_id):
+            raise HTTPException(status_code=404, detail="Crop schedule not found")
+        db.log_audit(user["real_username"], user["role"], "delete_crop_schedule", f"Deleted schedule #{schedule_id}")
+        return {"ok": True}
+
+    @app.get("/api/crops/plantings")
+    def list_plantings(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+        return {"plantings": db.list_zone_plantings(user["allowed_zones"])}
+
+    @app.post("/api/crops/plantings", status_code=201)
+    def set_planting(
+        body: ZonePlantingReq,
+        user: dict[str, Any] = Depends(require_roles("admin", "controller")),
+    ) -> dict[str, Any]:
+        ensure_zones_allowed(user, [body.zone])
+        try:
+            planting = db.set_zone_planting(
+                zone=body.zone,
+                subzone=body.subzone,
+                schedule_id=body.schedule_id,
+                sow_date=body.sow_date,
+                variety=body.variety,
+                notes=body.notes,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        z_tag = f"Z{body.zone}{'' if body.subzone == 'both' else body.subzone}"
+        db.log_audit(
+            user["real_username"],
+            user["role"],
+            "tag_zone_crop",
+            f"{z_tag} -> {planting['crop_name']} (sown {body.sow_date})",
+        )
+        return {"planting": planting}
+
+    @app.delete("/api/crops/plantings/{planting_id}")
+    def delete_planting(
+        planting_id: int,
+        user: dict[str, Any] = Depends(require_roles("admin", "controller")),
+    ) -> dict[str, Any]:
+        if not db.clear_zone_planting(planting_id):
+            raise HTTPException(status_code=404, detail="Planting not found")
+        db.log_audit(user["real_username"], user["role"], "clear_zone_crop", f"Cleared planting #{planting_id}")
+        return {"ok": True}
+
+    @app.get("/api/crops/suggestions")
+    def get_crop_suggestions(
+        date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+        user: dict[str, Any] = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        ref_day = dt.date.fromisoformat(date) if date else None
+        return db.crop_suggestions(user["allowed_zones"], today=ref_day)
 
     # ---------- Analytics (Overall Farm & Per Zone, Role/Zone-Scoped) ----------
 

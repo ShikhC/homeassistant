@@ -8,6 +8,13 @@ import sqlite3
 import threading
 from typing import Any
 
+from .crops import (
+    MORADABAD_WATERMELON_DESC,
+    MORADABAD_WATERMELON_NAME,
+    MORADABAD_WATERMELON_STEPS,
+    compute_crop_suggestions,
+)
+
 ROLES = ("admin", "controller", "caretaker", "viewer")
 ALL_ZONES = [1, 2, 3, 4, 5, 6]
 
@@ -182,6 +189,42 @@ class FarmDB:
                     details TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
+
+                CREATE TABLE IF NOT EXISTS crop_schedules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS crop_schedule_steps (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    schedule_id INTEGER NOT NULL REFERENCES crop_schedules(id) ON DELETE CASCADE,
+                    stage_name TEXT NOT NULL,
+                    day_from INTEGER NOT NULL,
+                    day_to INTEGER NOT NULL,
+                    every_n_days INTEGER NOT NULL DEFAULT 4,
+                    fertiliser_type TEXT NOT NULL DEFAULT '',
+                    dose_per_zone REAL NOT NULL DEFAULT 0,
+                    unit TEXT NOT NULL DEFAULT 'kg',
+                    water_litres REAL NOT NULL DEFAULT 2000,
+                    notes TEXT NOT NULL DEFAULT '',
+                    sort_order INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_crop_steps_sched ON crop_schedule_steps(schedule_id, day_from);
+
+                CREATE TABLE IF NOT EXISTS zone_plantings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    zone INTEGER NOT NULL CHECK(zone BETWEEN 1 AND 6),
+                    subzone TEXT NOT NULL DEFAULT 'both' CHECK(subzone IN ('both','a','b')),
+                    schedule_id INTEGER NOT NULL REFERENCES crop_schedules(id) ON DELETE CASCADE,
+                    sow_date TEXT NOT NULL,
+                    variety TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_plantings_zone ON zone_plantings(zone, subzone, active);
                 """
             )
 
@@ -221,6 +264,24 @@ class FarmDB:
             # Seed default app settings
             for k, v in DEFAULT_APP_SETTINGS.items():
                 self._conn.execute("INSERT OR IGNORE INTO app_settings(key, value) VALUES (?, ?)", (k, v))
+
+            # Seed Moradabad Open-Field Watermelon crop fertigation schedule
+            if self._conn.execute("SELECT COUNT(*) FROM crop_schedules").fetchone()[0] == 0:
+                cur = self._conn.execute(
+                    "INSERT INTO crop_schedules(name, description, created_at) VALUES (?,?,?)",
+                    (MORADABAD_WATERMELON_NAME, MORADABAD_WATERMELON_DESC, utcnow_iso()),
+                )
+                sid = int(cur.lastrowid)
+                for idx, st in enumerate(MORADABAD_WATERMELON_STEPS):
+                    self._conn.execute(
+                        """
+                        INSERT INTO crop_schedule_steps(
+                            schedule_id, stage_name, day_from, day_to, every_n_days,
+                            fertiliser_type, dose_per_zone, unit, water_litres, notes, sort_order
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                        """,
+                        (sid, *st, idx * 10),
+                    )
 
     # ---------- App Settings ----------
 
@@ -928,6 +989,181 @@ class FarmDB:
                 "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    # ---------- Crop Fertigation Schedules & Zone/Subzone Plantings ----------
+
+    def list_crop_schedules(self) -> list[dict[str, Any]]:
+        with self._lock:
+            scheds = self._conn.execute("SELECT * FROM crop_schedules ORDER BY id").fetchall()
+            out = []
+            for s in scheds:
+                d = dict(s)
+                steps = self._conn.execute(
+                    "SELECT * FROM crop_schedule_steps WHERE schedule_id=? ORDER BY day_from, sort_order, id",
+                    (s["id"],),
+                ).fetchall()
+                d["steps"] = [dict(st) for st in steps]
+                out.append(d)
+            return out
+
+    def get_crop_schedule(self, schedule_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            s = self._conn.execute("SELECT * FROM crop_schedules WHERE id=?", (schedule_id,)).fetchone()
+            if not s:
+                return None
+            d = dict(s)
+            steps = self._conn.execute(
+                "SELECT * FROM crop_schedule_steps WHERE schedule_id=? ORDER BY day_from, sort_order, id",
+                (schedule_id,),
+            ).fetchall()
+            d["steps"] = [dict(st) for st in steps]
+            return d
+
+    def upsert_crop_schedule(
+        self,
+        *,
+        name: str,
+        description: str,
+        steps: list[dict[str, Any]],
+        schedule_id: int | None = None,
+    ) -> dict[str, Any]:
+        with self._lock, self._conn:
+            if schedule_id is not None:
+                existing = self._conn.execute("SELECT id FROM crop_schedules WHERE id=?", (schedule_id,)).fetchone()
+                if not existing:
+                    raise KeyError("Schedule not found")
+                self._conn.execute(
+                    "UPDATE crop_schedules SET name=?, description=? WHERE id=?",
+                    (name.strip(), description.strip(), schedule_id),
+                )
+                self._conn.execute("DELETE FROM crop_schedule_steps WHERE schedule_id=?", (schedule_id,))
+                sid = int(schedule_id)
+            else:
+                existing = self._conn.execute(
+                    "SELECT id FROM crop_schedules WHERE name=?", (name.strip(),)
+                ).fetchone()
+                if existing:
+                    sid = int(existing["id"])
+                    self._conn.execute(
+                        "UPDATE crop_schedules SET description=? WHERE id=?",
+                        (description.strip(), sid),
+                    )
+                    self._conn.execute("DELETE FROM crop_schedule_steps WHERE schedule_id=?", (sid,))
+                else:
+                    cur = self._conn.execute(
+                        "INSERT INTO crop_schedules(name, description, created_at) VALUES (?,?,?)",
+                        (name.strip(), description.strip(), utcnow_iso()),
+                    )
+                    sid = int(cur.lastrowid)
+
+            for idx, st in enumerate(steps):
+                self._conn.execute(
+                    """
+                    INSERT INTO crop_schedule_steps(
+                        schedule_id, stage_name, day_from, day_to, every_n_days,
+                        fertiliser_type, dose_per_zone, unit, water_litres, notes, sort_order
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        sid,
+                        str(st["stage_name"]).strip(),
+                        int(st["day_from"]),
+                        int(st["day_to"]),
+                        max(1, int(st.get("every_n_days", 4))),
+                        str(st.get("fertiliser_type", "")).strip(),
+                        float(st.get("dose_per_zone", 0.0)),
+                        "L" if str(st.get("unit", "kg")).upper() == "L" else "kg",
+                        float(st.get("water_litres", 2000.0)),
+                        str(st.get("notes", "")).strip(),
+                        idx * 10,
+                    ),
+                )
+        res = self.get_crop_schedule(sid)
+        assert res is not None
+        return res
+
+    def delete_crop_schedule(self, schedule_id: int) -> bool:
+        with self._lock, self._conn:
+            cur = self._conn.execute("DELETE FROM crop_schedules WHERE id=?", (schedule_id,))
+            return cur.rowcount > 0
+
+    def list_zone_plantings(self, allowed_zones: list[int] | None = None) -> list[dict[str, Any]]:
+        allowed = set(allowed_zones) if allowed_zones is not None else set(ALL_ZONES)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT p.*, c.name AS crop_name
+                FROM zone_plantings p
+                JOIN crop_schedules c ON c.id = p.schedule_id
+                WHERE p.active = 1
+                ORDER BY p.zone, p.subzone
+                """
+            ).fetchall()
+            return [dict(r) for r in rows if int(r["zone"]) in allowed]
+
+    def set_zone_planting(
+        self,
+        *,
+        zone: int,
+        subzone: str,
+        schedule_id: int,
+        sow_date: str,
+        variety: str = "",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        sub = subzone.lower() if subzone.lower() in ("both", "a", "b") else "both"
+        sched = self.get_crop_schedule(schedule_id)
+        if not sched:
+            raise ValueError("Crop schedule not found")
+        # Validate ISO date
+        dt.date.fromisoformat(sow_date[:10])
+        with self._lock, self._conn:
+            # Deactivate conflicting active planting on the same zone/subzone
+            if sub == "both":
+                self._conn.execute("UPDATE zone_plantings SET active=0 WHERE zone=? AND active=1", (zone,))
+            else:
+                self._conn.execute(
+                    "UPDATE zone_plantings SET active=0 WHERE zone=? AND subzone IN ('both', ?) AND active=1",
+                    (zone, sub),
+                )
+            cur = self._conn.execute(
+                """
+                INSERT INTO zone_plantings(zone, subzone, schedule_id, sow_date, variety, notes, active, created_at)
+                VALUES (?,?,?,?,?,?,1,?)
+                """,
+                (zone, sub, schedule_id, sow_date[:10], variety.strip(), notes.strip(), utcnow_iso()),
+            )
+            pid = int(cur.lastrowid)
+            # Also sync friendly crop label on zone_config for whole-zone display
+            crop_short = sched["name"].split("—")[0].strip()
+            if variety.strip():
+                crop_short = f"{crop_short} ({variety.strip()})"
+            self._conn.execute("UPDATE zone_config SET crop=? WHERE zone=?", (crop_short[:60], zone))
+            row = self._conn.execute(
+                "SELECT p.*, c.name AS crop_name FROM zone_plantings p JOIN crop_schedules c ON c.id=p.schedule_id WHERE p.id=?",
+                (pid,),
+            ).fetchone()
+            return dict(row)
+
+    def clear_zone_planting(self, planting_id: int) -> bool:
+        with self._lock, self._conn:
+            cur = self._conn.execute("UPDATE zone_plantings SET active=0 WHERE id=?", (planting_id,))
+            return cur.rowcount > 0
+
+    def crop_suggestions(self, allowed_zones: list[int], today: dt.date | None = None) -> dict[str, Any]:
+        plantings = self.list_zone_plantings(allowed_zones)
+        schedules_by_id = {s["id"]: s for s in self.list_crop_schedules()}
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM fertigation_log ORDER BY ts DESC LIMIT 250"
+            ).fetchall()
+        logs = [self._row_to_fert(r) for r in rows]
+        return compute_crop_suggestions(
+            plantings=plantings,
+            schedules_by_id=schedules_by_id,
+            recent_fert_logs=logs,
+            today=today,
+        )
 
     # ---------- Demo Seed (only if empty & demo_mode) ----------
 
