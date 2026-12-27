@@ -1,4 +1,4 @@
-"""SQLite storage for users/roles, fertiliser catalog, water/fertigation/soil ledgers, and audit log."""
+"""SQLite storage for users/roles, zone config, fertiliser catalog, live runs, water/fertigation/soil ledgers, and audit log."""
 from __future__ import annotations
 
 import datetime as dt
@@ -12,18 +12,36 @@ ROLES = ("admin", "controller", "caretaker", "viewer")
 ALL_ZONES = [1, 2, 3, 4, 5, 6]
 
 DEFAULT_FERTILISERS = [
-    ("NPK 19-19-19", "Balanced vegetative growth"),
-    ("MAP 12-61-0", "Rooting & flowering (high phosphorus)"),
-    ("SOP 0-0-50", "Fruiting & quality (potash)"),
-    ("Calcium Nitrate", "Calcium & fast nitrogen"),
-    ("Urea", "Nitrogen boost"),
-    ("Micronutrients", "Chelated trace mix (Zn/Fe/B/Mn)"),
-    ("Custom", "Specify fertiliser details in notes"),
+    ("NPK 19-19-19", "Balanced vegetative growth", "kg"),
+    ("MAP 12-61-0", "Rooting & flowering (high phosphorus)", "kg"),
+    ("SOP 0-0-50", "Fruiting & quality (potash)", "kg"),
+    ("Calcium Nitrate", "Calcium & fast nitrogen", "kg"),
+    ("Urea", "Nitrogen boost", "kg"),
+    ("Micronutrients", "Chelated trace mix (Zn/Fe/B/Mn)", "L"),
+    ("Custom", "Specify fertiliser details in notes", "kg"),
 ]
+
+DEFAULT_APP_SETTINGS = {
+    "s2108_override_hours": "48",
+    "weather_entity": "",
+    "weather_preview": "",
+}
 
 
 def utcnow_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def parse_iso(ts: str | None) -> dt.datetime | None:
+    if not ts:
+        return None
+    try:
+        d = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=dt.timezone.utc)
+        return d
+    except ValueError:
+        return None
 
 
 class FarmDB:
@@ -61,9 +79,59 @@ class FarmDB:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
                     description TEXT NOT NULL DEFAULT '',
+                    default_unit TEXT NOT NULL DEFAULT 'kg',
                     active INTEGER NOT NULL DEFAULT 1,
                     sort_order INTEGER NOT NULL DEFAULT 100
                 );
+
+                CREATE TABLE IF NOT EXISTS zone_config (
+                    zone INTEGER PRIMARY KEY CHECK(zone BETWEEN 1 AND 6),
+                    label TEXT NOT NULL,
+                    crop TEXT NOT NULL DEFAULT 'Vegetables',
+                    area_ha REAL NOT NULL DEFAULT 0.393,
+                    soil_sensor_entity TEXT NOT NULL DEFAULT '',
+                    dry_pct REAL NOT NULL DEFAULT 22.0,
+                    wet_pct REAL NOT NULL DEFAULT 50.0
+                );
+
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS irrigation_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT,
+                    mode TEXT NOT NULL DEFAULT 'litres' CHECK(mode IN ('litres','time')),
+                    has_fertigation INTEGER NOT NULL DEFAULT 0,
+                    fertiliser_type TEXT NOT NULL DEFAULT '',
+                    fert_unit TEXT NOT NULL DEFAULT 'kg',
+                    triggered_by TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'app',
+                    status TEXT NOT NULL DEFAULT 'running',
+                    fertigation_log_id INTEGER,
+                    notes TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_runs_status ON irrigation_runs(status);
+
+                CREATE TABLE IF NOT EXISTS run_zone_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    run_id INTEGER NOT NULL REFERENCES irrigation_runs(id) ON DELETE CASCADE,
+                    zone INTEGER NOT NULL CHECK(zone BETWEEN 1 AND 6),
+                    seq_order INTEGER NOT NULL DEFAULT 0,
+                    water_target_l REAL NOT NULL DEFAULT 0,
+                    water_done_l REAL NOT NULL DEFAULT 0,
+                    time_target_min REAL NOT NULL DEFAULT 0,
+                    time_done_min REAL NOT NULL DEFAULT 0,
+                    fert_target REAL NOT NULL DEFAULT 0,
+                    fert_done REAL NOT NULL DEFAULT 0,
+                    fert_unit TEXT NOT NULL DEFAULT 'kg',
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    started_at TEXT,
+                    ended_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_run_zones_run ON run_zone_items(run_id, seq_order);
 
                 CREATE TABLE IF NOT EXISTS water_log (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,6 +149,7 @@ class FarmDB:
                     fertiliser_type TEXT NOT NULL,
                     target_kg REAL NOT NULL,
                     actual_kg REAL,
+                    unit TEXT NOT NULL DEFAULT 'kg',
                     water_litres REAL NOT NULL DEFAULT 0,
                     triggered_by TEXT NOT NULL,
                     source TEXT NOT NULL DEFAULT 'app',
@@ -113,13 +182,105 @@ class FarmDB:
                 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
                 """
             )
-            cur = self._conn.execute("SELECT COUNT(*) FROM fertiliser_types")
-            if cur.fetchone()[0] == 0:
-                for idx, (name, desc) in enumerate(DEFAULT_FERTILISERS, start=1):
+
+            # Idempotent column migrations for existing databases
+            ft_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(fertiliser_types)").fetchall()}
+            if "default_unit" not in ft_cols:
+                self._conn.execute("ALTER TABLE fertiliser_types ADD COLUMN default_unit TEXT NOT NULL DEFAULT 'kg'")
+
+            fl_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(fertigation_log)").fetchall()}
+            if "unit" not in fl_cols:
+                self._conn.execute("ALTER TABLE fertigation_log ADD COLUMN unit TEXT NOT NULL DEFAULT 'kg'")
+
+            # Seed default fertilisers
+            if self._conn.execute("SELECT COUNT(*) FROM fertiliser_types").fetchone()[0] == 0:
+                for idx, (name, desc, unit) in enumerate(DEFAULT_FERTILISERS, start=1):
                     self._conn.execute(
-                        "INSERT INTO fertiliser_types(name, description, active, sort_order) VALUES (?,?,1,?)",
-                        (name, desc, idx * 10),
+                        "INSERT INTO fertiliser_types(name, description, default_unit, active, sort_order) VALUES (?,?,?,1,?)",
+                        (name, desc, unit, idx * 10),
                     )
+
+            # Seed default zone configs (Z1..Z6 matching docs/land-layout.svg)
+            for z in ALL_ZONES:
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO zone_config(zone, label, crop, area_ha, soil_sensor_entity, dry_pct, wet_pct)
+                    VALUES (?, ?, 'Vegetables', 0.393, '', 22.0, 50.0)
+                    """,
+                    (z, f"Zone {z}"),
+                )
+
+            # Seed default app settings
+            for k, v in DEFAULT_APP_SETTINGS.items():
+                self._conn.execute("INSERT OR IGNORE INTO app_settings(key, value) VALUES (?, ?)", (k, v))
+
+    # ---------- App Settings ----------
+
+    def get_settings(self) -> dict[str, str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT key, value FROM app_settings").fetchall()
+            out = dict(DEFAULT_APP_SETTINGS)
+            for r in rows:
+                out[r["key"]] = r["value"]
+            return out
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+            return row["value"] if row else DEFAULT_APP_SETTINGS.get(key, default)
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO app_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)),
+            )
+
+    # ---------- Zone Config ----------
+
+    def get_zone_configs(self, allowed_zones: list[int] | None = None) -> dict[str, dict[str, Any]]:
+        allowed = set(allowed_zones) if allowed_zones is not None else set(ALL_ZONES)
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM zone_config ORDER BY zone").fetchall()
+            out: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                if int(r["zone"]) in allowed:
+                    out[str(r["zone"])] = dict(r)
+            return out
+
+    def update_zone_config(
+        self,
+        zone: int,
+        *,
+        label: str | None = None,
+        crop: str | None = None,
+        soil_sensor_entity: str | None = None,
+        dry_pct: float | None = None,
+        wet_pct: float | None = None,
+    ) -> dict[str, Any] | None:
+        if not (1 <= zone <= 6):
+            return None
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT * FROM zone_config WHERE zone=?", (zone,)).fetchone()
+            if not row:
+                return None
+            self._conn.execute(
+                """
+                UPDATE zone_config
+                SET label=?, crop=?, soil_sensor_entity=?, dry_pct=?, wet_pct=?
+                WHERE zone=?
+                """,
+                (
+                    label.strip() if label is not None else row["label"],
+                    crop.strip() if crop is not None else row["crop"],
+                    soil_sensor_entity.strip() if soil_sensor_entity is not None else row["soil_sensor_entity"],
+                    float(dry_pct) if dry_pct is not None else float(row["dry_pct"]),
+                    float(wet_pct) if wet_pct is not None else float(row["wet_pct"]),
+                    zone,
+                ),
+            )
+            updated = self._conn.execute("SELECT * FROM zone_config WHERE zone=?", (zone,)).fetchone()
+            return dict(updated)
 
     # ---------- Users ----------
 
@@ -243,6 +404,16 @@ class FarmDB:
 
     # ---------- Fertiliser Catalog ----------
 
+    def _row_to_fert_type(self, r: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": r["id"],
+            "name": r["name"],
+            "description": r["description"],
+            "default_unit": r["default_unit"] if "default_unit" in r.keys() else "kg",
+            "active": bool(r["active"]),
+            "sort_order": r["sort_order"],
+        }
+
     def list_fertilisers(self, include_inactive: bool = False) -> list[dict[str, Any]]:
         sql = "SELECT * FROM fertiliser_types"
         if not include_inactive:
@@ -250,57 +421,215 @@ class FarmDB:
         sql += " ORDER BY sort_order, name"
         with self._lock:
             rows = self._conn.execute(sql).fetchall()
-            return [
-                {
-                    "id": r["id"],
-                    "name": r["name"],
-                    "description": r["description"],
-                    "active": bool(r["active"]),
-                    "sort_order": r["sort_order"],
-                }
-                for r in rows
-            ]
+            return [self._row_to_fert_type(r) for r in rows]
 
-    def add_fertiliser(self, name: str, description: str = "") -> dict[str, Any]:
+    def add_fertiliser(self, name: str, description: str = "", default_unit: str = "kg") -> dict[str, Any]:
+        unit = "L" if default_unit.upper() == "L" else "kg"
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO fertiliser_types(name, description, active, sort_order) VALUES (?,?,1,100)",
-                (name.strip(), description.strip()),
+                "INSERT INTO fertiliser_types(name, description, default_unit, active, sort_order) VALUES (?,?,?,1,100)",
+                (name.strip(), description.strip(), unit),
             )
             fid = int(cur.lastrowid)
             row = self._conn.execute("SELECT * FROM fertiliser_types WHERE id=?", (fid,)).fetchone()
-            return {
-                "id": row["id"],
-                "name": row["name"],
-                "description": row["description"],
-                "active": bool(row["active"]),
-                "sort_order": row["sort_order"],
-            }
+            return self._row_to_fert_type(row)
 
     def update_fertiliser(
-        self, fert_id: int, *, name: str | None = None, description: str | None = None, active: bool | None = None
+        self,
+        fert_id: int,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        default_unit: str | None = None,
+        active: bool | None = None,
     ) -> dict[str, Any] | None:
         with self._lock, self._conn:
             row = self._conn.execute("SELECT * FROM fertiliser_types WHERE id=?", (fert_id,)).fetchone()
             if not row:
                 return None
+            new_unit = (
+                ("L" if default_unit.upper() == "L" else "kg")
+                if default_unit is not None
+                else row["default_unit"]
+            )
             self._conn.execute(
-                "UPDATE fertiliser_types SET name=?, description=?, active=? WHERE id=?",
+                "UPDATE fertiliser_types SET name=?, description=?, default_unit=?, active=? WHERE id=?",
                 (
                     name.strip() if name is not None else row["name"],
                     description.strip() if description is not None else row["description"],
+                    new_unit,
                     1 if (active if active is not None else bool(row["active"])) else 0,
                     fert_id,
                 ),
             )
             row = self._conn.execute("SELECT * FROM fertiliser_types WHERE id=?", (fert_id,)).fetchone()
-            return {
-                "id": row["id"],
-                "name": row["name"],
-                "description": row["description"],
-                "active": bool(row["active"]),
-                "sort_order": row["sort_order"],
-            }
+            return self._row_to_fert_type(row)
+
+    # ---------- Active & Historical Irrigation/Fertigation Runs ----------
+
+    def create_run(
+        self,
+        *,
+        mode: str,
+        zone_items: list[dict[str, Any]],
+        triggered_by: str,
+        source: str = "app",
+        has_fertigation: bool = False,
+        fertiliser_type: str = "",
+        fert_unit: str = "kg",
+        fertigation_log_id: int | None = None,
+        notes: str = "",
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self._lock, self._conn:
+            # Close any stale running mission before starting a new one
+            self._conn.execute(
+                "UPDATE irrigation_runs SET status='stopped', ended_at=? WHERE status='running'",
+                (now,),
+            )
+            cur = self._conn.execute(
+                """
+                INSERT INTO irrigation_runs(
+                    started_at, mode, has_fertigation, fertiliser_type, fert_unit,
+                    triggered_by, source, status, fertigation_log_id, notes
+                ) VALUES (?,?,?,?,?,?,?,'running',?,?)
+                """,
+                (
+                    now,
+                    "time" if mode == "time" else "litres",
+                    1 if has_fertigation else 0,
+                    fertiliser_type.strip(),
+                    "L" if fert_unit.upper() == "L" else "kg",
+                    triggered_by,
+                    source,
+                    fertigation_log_id,
+                    notes.strip(),
+                ),
+            )
+            run_id = int(cur.lastrowid)
+            for idx, item in enumerate(zone_items):
+                z_status = item.get("status", "queued")
+                self._conn.execute(
+                    """
+                    INSERT INTO run_zone_items(
+                        run_id, zone, seq_order, water_target_l, water_done_l,
+                        time_target_min, time_done_min, fert_target, fert_done,
+                        fert_unit, status, started_at, ended_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        run_id,
+                        int(item["zone"]),
+                        idx,
+                        float(item.get("water_target_l", 0.0)),
+                        float(item.get("water_done_l", 0.0)),
+                        float(item.get("time_target_min", 0.0)),
+                        float(item.get("time_done_min", 0.0)),
+                        float(item.get("fert_target", 0.0)),
+                        float(item.get("fert_done", 0.0)),
+                        "L" if str(item.get("fert_unit", fert_unit)).upper() == "L" else "kg",
+                        z_status,
+                        item.get("started_at") or (now if z_status == "in_progress" else None),
+                        item.get("ended_at") or (now if z_status == "done" else None),
+                    ),
+                )
+        run = self.get_run_by_id(run_id)
+        assert run is not None
+        return run
+
+    def get_run_by_id(self, run_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM irrigation_runs WHERE id=?", (run_id,)).fetchone()
+            if not row:
+                return None
+            zones = self._conn.execute(
+                "SELECT * FROM run_zone_items WHERE run_id=? ORDER BY seq_order, zone", (run_id,)
+            ).fetchall()
+            out = dict(row)
+            out["has_fertigation"] = bool(out["has_fertigation"])
+            out["zones"] = [dict(z) for z in zones]
+            return out
+
+    def get_active_run(self) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM irrigation_runs WHERE status='running' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if not row:
+                return None
+            return self.get_run_by_id(int(row["id"]))
+
+    def get_last_completed_run(self) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM irrigation_runs WHERE status IN ('completed','stopped') ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if not row:
+                return None
+            return self.get_run_by_id(int(row["id"]))
+
+    def update_run_zone_item(
+        self,
+        item_id: int,
+        *,
+        water_done_l: float | None = None,
+        time_done_min: float | None = None,
+        fert_done: float | None = None,
+        status: str | None = None,
+        started_at: str | None = None,
+        ended_at: str | None = None,
+    ) -> None:
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT * FROM run_zone_items WHERE id=?", (item_id,)).fetchone()
+            if not row:
+                return
+            self._conn.execute(
+                """
+                UPDATE run_zone_items
+                SET water_done_l=?, time_done_min=?, fert_done=?, status=?, started_at=?, ended_at=?
+                WHERE id=?
+                """,
+                (
+                    float(water_done_l) if water_done_l is not None else float(row["water_done_l"]),
+                    float(time_done_min) if time_done_min is not None else float(row["time_done_min"]),
+                    float(fert_done) if fert_done is not None else float(row["fert_done"]),
+                    status if status is not None else row["status"],
+                    started_at if started_at is not None else row["started_at"],
+                    ended_at if ended_at is not None else row["ended_at"],
+                    item_id,
+                ),
+            )
+
+    def finish_active_runs(self, status: str = "stopped") -> None:
+        now = utcnow_iso()
+        with self._lock, self._conn:
+            active_ids = [
+                int(r["id"])
+                for r in self._conn.execute("SELECT id FROM irrigation_runs WHERE status='running'").fetchall()
+            ]
+            for rid in active_ids:
+                if status == "completed":
+                    self._conn.execute(
+                        """
+                        UPDATE run_zone_items
+                        SET status='done',
+                            water_done_l=CASE WHEN water_target_l > 0 THEN water_target_l ELSE water_done_l END,
+                            time_done_min=CASE WHEN time_target_min > 0 THEN time_target_min ELSE time_done_min END,
+                            fert_done=CASE WHEN fert_target > 0 THEN fert_target ELSE fert_done END,
+                            ended_at=COALESCE(ended_at, ?)
+                        WHERE run_id=? AND status IN ('queued','in_progress')
+                        """,
+                        (now, rid),
+                    )
+                else:
+                    self._conn.execute(
+                        "UPDATE run_zone_items SET status='stopped', ended_at=COALESCE(ended_at, ?) WHERE run_id=? AND status IN ('queued','in_progress')",
+                        (now, rid),
+                    )
+                self._conn.execute(
+                    "UPDATE irrigation_runs SET status=?, ended_at=? WHERE id=?",
+                    (status, now, rid),
+                )
 
     # ---------- Water Ledger ----------
 
@@ -312,6 +641,15 @@ class FarmDB:
                 "INSERT INTO water_log(ts, zone, litres, source) VALUES (?,?,?,?)",
                 (ts or utcnow_iso(), zone, float(litres), source),
             )
+
+    def water_today_per_zone(self) -> dict[int, float]:
+        today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT zone, ROUND(SUM(litres), 1) AS total_l FROM water_log WHERE ts >= ? GROUP BY zone",
+                (today,),
+            ).fetchall()
+            return {int(r["zone"]): float(r["total_l"]) for r in rows}
 
     def water_analytics(self, days: int, allowed_zones: list[int], zone_filter: int | None = None) -> dict[str, Any]:
         cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
@@ -369,14 +707,16 @@ class FarmDB:
         source: str = "app",
         status: str = "started",
         notes: str = "",
+        unit: str = "kg",
         ts: str | None = None,
     ) -> dict[str, Any]:
         clean_zones = sorted({int(z) for z in zones if 1 <= int(z) <= 6})
+        clean_unit = "L" if str(unit).upper() == "L" else "kg"
         with self._lock, self._conn:
             cur = self._conn.execute(
                 """
-                INSERT INTO fertigation_log(ts, zones, fertiliser_type, target_kg, actual_kg, water_litres, triggered_by, source, status, notes)
-                VALUES (?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO fertigation_log(ts, zones, fertiliser_type, target_kg, actual_kg, unit, water_litres, triggered_by, source, status, notes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     ts or utcnow_iso(),
@@ -384,6 +724,7 @@ class FarmDB:
                     fertiliser_type.strip(),
                     float(target_kg),
                     float(actual_kg) if actual_kg is not None else None,
+                    clean_unit,
                     float(water_litres),
                     triggered_by,
                     source,
@@ -405,7 +746,22 @@ class FarmDB:
     def _row_to_fert(self, r: sqlite3.Row) -> dict[str, Any]:
         d = dict(r)
         d["zones"] = json.loads(d["zones"])
+        if "unit" not in d or not d["unit"]:
+            d["unit"] = "kg"
         return d
+
+    def latest_fertigation_per_zone(self) -> dict[int, dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM fertigation_log ORDER BY ts DESC LIMIT 100").fetchall()
+        out: dict[int, dict[str, Any]] = {}
+        for r in rows:
+            rec = self._row_to_fert(r)
+            for z in rec["zones"]:
+                if z not in out:
+                    out[z] = rec
+            if len(out) == 6:
+                break
+        return out
 
     def fertigation_analytics(
         self, days: int, allowed_zones: list[int], zone_filter: int | None = None
@@ -428,7 +784,6 @@ class FarmDB:
             rec_zones = [z for z in rec["zones"] if z in target_zones]
             if not rec_zones:
                 continue
-            # If user is zone-restricted (viewer), proportion kg across visible zones only.
             kg_total = rec["actual_kg"] if rec["actual_kg"] is not None else rec["target_kg"]
             share_ratio = len(rec_zones) / max(len(rec["zones"]), 1)
             kg_visible = round(kg_total * share_ratio, 3)
@@ -490,11 +845,34 @@ class FarmDB:
             row = self._conn.execute("SELECT * FROM soil_log WHERE id=?", (sid,)).fetchone()
             return dict(row)
 
+    def latest_soil_per_zone(self) -> dict[int, dict[str, Any]]:
+        """Most recent soil reading per zone (0..6) with age_hours computed from UTC now."""
+        now = dt.datetime.now(dt.timezone.utc)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT s.*
+                FROM soil_log s
+                INNER JOIN (
+                    SELECT zone, MAX(id) AS max_id
+                    FROM soil_log
+                    WHERE moisture_pct IS NOT NULL
+                    GROUP BY zone
+                ) latest ON s.id = latest.max_id
+                """
+            ).fetchall()
+        out: dict[int, dict[str, Any]] = {}
+        for r in rows:
+            item = dict(r)
+            parsed = parse_iso(item["ts"])
+            item["age_hours"] = round((now - parsed).total_seconds() / 3600.0, 2) if parsed else 9999.0
+            out[int(item["zone"])] = item
+        return out
+
     def soil_analytics(
         self, days: int, allowed_zones: list[int], zone_filter: int | None = None
     ) -> dict[str, Any]:
         cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
-        # Zone 0 is the indicator-zone MS01 sensor; visible to staff (all zones) or if zone 1 is allowed.
         zones = [z for z in allowed_zones if zone_filter is None or z == zone_filter]
         if zone_filter is None and len(allowed_zones) == 6:
             zones_query = [0, *zones]
@@ -546,15 +924,24 @@ class FarmDB:
             if has_water:
                 return
         now = dt.datetime.now(dt.timezone.utc)
-        # Seed 10 days of realistic farm water, fertigation, and soil readings so charts are immediately rich.
+        # Seed varied per-zone soil humidity so the Farm Map gradient looks vivid immediately!
+        # Note: Zone 5 has an older reading (> 48h) so it demonstrates Farm Average fallback!
+        demo_latest_soil = {
+            1: (19.5, 23.4, 0.82, 4),   # Dry (amber/orange), S2108 4h ago
+            2: (33.8, 22.1, 0.94, 6),   # Optimal (green), S2108 6h ago
+            3: (27.4, 22.6, 0.88, 12),  # Slightly dry-optimal, S2108 12h ago
+            4: (42.5, 21.5, 1.08, 3),   # Moist optimal, S2108 3h ago
+            5: (31.0, 21.9, 0.91, 72),  # Stale (72h > 48h) -> falls back to farm average!
+            6: (53.2, 20.8, 1.15, 2),   # Wet (deep teal-blue), S2108 2h ago
+        }
         fert_schedule = [
-            (8, [1, 2], "NPK 19-19-19", 4.0, 3.95, 6000, "admin", "app", "Baseline vegetative feed"),
-            (6, [3, 4], "MAP 12-61-0", 3.0, 3.05, 5500, "caretaker", "tough", "Pump-room Tough trigger"),
-            (4, [5, 6], "Calcium Nitrate", 3.5, 3.45, 5800, "controller", "app", "Afternoon dose"),
-            (2, [1, 3, 5], "SOP 0-0-50", 4.5, 4.48, 7500, "caretaker", "tough", "Potash round"),
-            (1, [2, 4, 6], "Micronutrients", 1.5, 1.52, 6000, "controller", "app", "Trace mix"),
+            (8, [1, 2], "NPK 19-19-19", 4.0, 3.95, 6000, "admin", "app", "kg", "Baseline vegetative feed"),
+            (6, [3, 4], "MAP 12-61-0", 3.0, 3.05, 5500, "caretaker", "tough", "kg", "Pump-room Tough trigger"),
+            (4, [5, 6], "Calcium Nitrate", 3.5, 3.45, 5800, "controller", "app", "kg", "Afternoon dose"),
+            (2, [1, 3, 5], "SOP 0-0-50", 4.5, 4.48, 7500, "caretaker", "tough", "kg", "Potash round"),
+            (1, [2, 4, 6], "Micronutrients", 1.5, 1.52, 6000, "controller", "app", "L", "Trace liquid mix"),
         ]
-        for day_offset in range(9, -1, -1):
+        for day_offset in range(9, 0, -1):
             day_ts = (now - dt.timedelta(days=day_offset)).replace(hour=6, minute=30, second=0)
             for z in ALL_ZONES:
                 litres = 1800 + (z * 180) + ((day_offset * 130) % 450)
@@ -562,17 +949,30 @@ class FarmDB:
                 moisture = round(29.0 + (z * 1.4) + ((day_offset % 3) * 1.8), 1)
                 temp = round(21.2 + (z * 0.35) + (day_offset % 4) * 0.4, 2)
                 ec = round(0.75 + (z * 0.08) + ((day_offset % 3) * 0.05), 2)
-                self.log_soil(
-                    zone=z,
-                    source="s2108" if z > 1 else "ms01",
-                    moisture_pct=moisture,
-                    temp_c=temp,
-                    ec_ds_m=ec,
-                    pore_ec_ds_m=round(ec * 1.45, 2),
-                    logged_by="demo",
-                    ts=(day_ts + dt.timedelta(hours=2)).isoformat(timespec="seconds"),
-                )
-        for day_offset, zones, ftype, tgt, act, water_l, who, src, notes in fert_schedule:
+                if not (z == 5 and day_offset < 3):
+                    self.log_soil(
+                        zone=z,
+                        source="s2108" if z > 1 else "ms01",
+                        moisture_pct=moisture,
+                        temp_c=temp,
+                        ec_ds_m=ec,
+                        pore_ec_ds_m=round(ec * 1.45, 2),
+                        logged_by="demo",
+                        ts=(day_ts + dt.timedelta(hours=2)).isoformat(timespec="seconds"),
+                    )
+        for z, (m, t, ec, age_h) in demo_latest_soil.items():
+            ts = (now - dt.timedelta(hours=age_h)).isoformat(timespec="seconds")
+            self.log_soil(
+                zone=z,
+                source="s2108",
+                moisture_pct=m,
+                temp_c=t,
+                ec_ds_m=ec,
+                pore_ec_ds_m=round(ec * 1.45, 2),
+                logged_by="demo",
+                ts=ts,
+            )
+        for day_offset, zones, ftype, tgt, act, water_l, who, src, unit, notes in fert_schedule:
             ts = (now - dt.timedelta(days=day_offset)).replace(hour=8, minute=15, second=0).isoformat(timespec="seconds")
             self.log_fertigation(
                 zones=zones,
@@ -584,5 +984,6 @@ class FarmDB:
                 source=src,
                 status="completed",
                 notes=notes,
+                unit=unit,
                 ts=ts,
             )

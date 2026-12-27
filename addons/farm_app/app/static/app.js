@@ -1,35 +1,71 @@
-/* Farm Control PWA Frontend — Role-based irrigation, fertigation, soil analytics & admin */
+/* Farm Control Narrative PWA Frontend
+ * - Dynamic 3-6h forecast atmospheric sky backdrop (WeatherFX)
+ * - Compact expandable Weather & Rain-Skip strip
+ * - Admin 'View As' role/tenant impersonation dropdown (server-enforced)
+ * - Living surveyed Farm Map (humidity gradient when idle; bottom-to-top animated water fill when active)
+ * - Litres & Time irrigation modes + Multi-zone Fertigation (kg / L) progress tracking
+ */
 
 const state = {
   user: null,
   farm: null,
   activeTab: "now",
   pollTimer: null,
+  viewAs: { mode: "self", role: "", userId: "" }, // Admin-only View-As selection
+  viewAsOptions: [],
   runZones: new Set([1]),
+  runMode: "litres",
   fertZones: new Set([1]),
   newUserZones: new Set([1, 2]),
-  chartZone: null, // null = overall farm
+  chartZone: null,
   chartDays: 30,
   lastFertRecords: [],
   fertilisers: [],
   scheduleLoaded: false,
-  safetyLoaded: false
+  safetyLoaded: false,
+  weatherExpanded: false
 };
 
 const ROLE_DESCRIPTIONS = {
-  admin: "Full access: irrigation, fertigation, fault clearing, 7.5 hp kill switch, safety limits, schedule, fertiliser catalog, user management, and audit log.",
+  admin: "Full access: irrigation, fertigation, fault clearing, 7.5 hp kill switch, safety limits, zone sensors, schedule, fertiliser catalog, user management, View-As preview, and audit log.",
   controller: "Supervisor access: irrigation, fertigation, S2108 tagging, daily schedule & peak zone litres, all farm charts, and audit log.",
-  caretaker: "Field operator access: run/stop irrigation, fertigate & log fertiliser type/kg, S2108 soil spot-checks, and view all farm charts.",
-  viewer: "Read-only tenant access: live status, water, fertigation, and soil charts strictly limited to assigned zones."
+  caretaker: "Field operator access: run/stop irrigation (litres or time), fertigate & log fertiliser type/kg/L, S2108 soil spot-checks, and view all farm charts.",
+  viewer: "Tenant / Spectator read-only view: weather sky, farm story, live water-fill & humidity map, and analytics strictly limited to assigned zones."
+};
+
+const WX_ICONS = {
+  sunny: "☀",
+  partlycloudy: "⛅",
+  cloudy: "☁",
+  rainy: "🌧",
+  rain: "🌧",
+  pouring: "🌧",
+  lightning: "⛈",
+  "lightning-rainy": "⛈",
+  storm: "⛈",
+  fog: "🌫",
+  heat: "🔥",
+  "clear-night": "🌙",
+  clear_night: "🌙",
+  windy: "💨"
 };
 
 // ---------- Helpers ----------
 
 async function api(path, options = {}) {
+  const hdrs = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (state.viewAs.mode === "user" && state.viewAs.userId) {
+    hdrs["X-View-As-User-Id"] = String(state.viewAs.userId);
+  } else if (state.viewAs.mode === "role" && state.viewAs.role) {
+    hdrs["X-View-As-Role"] = state.viewAs.role;
+    if (state.viewAs.role === "viewer") {
+      hdrs["X-View-As-Zones"] = "1,2";
+    }
+  }
   const opts = {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options
+    ...options,
+    headers: hdrs
   };
   if (opts.body && typeof opts.body !== "string") {
     opts.body = JSON.stringify(opts.body);
@@ -68,12 +104,31 @@ function byId(id) {
   return document.getElementById(id);
 }
 
-// ---------- Auth & Shell ----------
+function wxIcon(cond) {
+  return WX_ICONS[String(cond || "").toLowerCase()] || "⛅";
+}
+
+function sceneLabel(scene) {
+  const map = {
+    rain: "Rain expected",
+    storm: "Thunderstorm expected",
+    sunny: "Sunny & clear",
+    partlycloudy: "Partly cloudy",
+    cloudy: "Overcast clouds",
+    fog: "Fog / mist",
+    heat: "High heat",
+    clear_night: "Clear night"
+  };
+  return map[scene] || scene;
+}
+
+// ---------- Auth, View-As & Shell ----------
 
 function showLogin() {
   clearInterval(state.pollTimer);
   state.pollTimer = null;
   state.user = null;
+  state.viewAs = { mode: "self", role: "", userId: "" };
   byId("app-shell").classList.add("hidden");
   byId("login-view").classList.remove("hidden");
 }
@@ -85,6 +140,12 @@ async function enterApp(user) {
   byId("login-view").classList.add("hidden");
   byId("app-shell").classList.remove("hidden");
 
+  if (user.real_role === "admin") {
+    await loadViewAsOptions();
+  } else {
+    byId("view-as-select").classList.add("hidden");
+  }
+
   applyRoleVisibility();
   buildStaticChips();
   renderAccount();
@@ -95,26 +156,97 @@ async function enterApp(user) {
   state.pollTimer = setInterval(refreshStatus, 4000);
 }
 
+async function loadViewAsOptions() {
+  try {
+    const data = await api("/api/auth/view-as-options");
+    const sel = byId("view-as-select");
+    const opts = [
+      `<option value="self">View as: Admin (You)</option>`,
+      `<option value="role:controller">View as: Controller</option>`,
+      `<option value="role:caretaker">View as: Caretaker</option>`,
+      `<option value="role:viewer">View as: Tenant/Viewer (Z1–Z2)</option>`
+    ];
+    (data.users || []).forEach((u) => {
+      if (u.role === "admin") return;
+      const zLbl = u.role === "viewer" ? ` Z${(u.allowed_zones || []).join(",Z")}` : "";
+      opts.push(`<option value="user:${u.id}">User: ${escHtml(u.display_name)} (${escHtml(u.role)}${zLbl})</option>`);
+    });
+    sel.innerHTML = opts.join("");
+    sel.classList.remove("hidden");
+    // Restore current selection value
+    if (state.viewAs.mode === "user") {
+      sel.value = `user:${state.viewAs.userId}`;
+    } else if (state.viewAs.mode === "role") {
+      sel.value = `role:${state.viewAs.role}`;
+    } else {
+      sel.value = "self";
+    }
+  } catch (_) {}
+}
+
+async function applyViewAsSelection(val) {
+  if (!val || val === "self") {
+    state.viewAs = { mode: "self", role: "", userId: "" };
+  } else if (val.startsWith("user:")) {
+    state.viewAs = { mode: "user", role: "", userId: val.slice(5) };
+  } else if (val.startsWith("role:")) {
+    state.viewAs = { mode: "role", role: val.slice(5), userId: "" };
+  }
+  state.scheduleLoaded = false;
+  state.safetyLoaded = false;
+  const data = await api("/api/status");
+  state.user = data.user;
+  state.farm = data.farm;
+  applyRoleVisibility();
+  buildStaticChips();
+  renderAccount();
+  renderLiveStatus();
+  if (state.activeTab === "charts") {
+    await loadAnalytics();
+  } else if (state.activeTab === "settings") {
+    if (!["admin", "controller"].includes(state.user.role)) {
+      switchTab("now");
+    } else {
+      await loadSettingsData();
+    }
+  } else if (state.activeTab === "control" && state.user.role === "viewer") {
+    switchTab("now");
+  }
+}
+
 function applyRoleVisibility() {
   const role = state.user.role;
   const pill = byId("role-pill");
   pill.textContent = role.toUpperCase();
   pill.className = `role-pill role-${role}`;
 
-  // Filter nav buttons by data-roles
+  // Impersonation banner for Admin
+  const impBanner = byId("impersonate-banner");
+  if (state.user.impersonating) {
+    const zLbl = (state.user.allowed_zones || []).map((z) => `Z${z}`).join(", ");
+    byId("impersonate-text").textContent = `Previewing as ${state.user.impersonated_label || role.toUpperCase()} (${zLbl})`;
+    impBanner.classList.remove("hidden");
+  } else {
+    impBanner.classList.add("hidden");
+  }
+
   document.querySelectorAll("[data-roles]").forEach((btn) => {
     const allowed = btn.getAttribute("data-roles").split(",");
     btn.classList.toggle("hidden", !allowed.includes(role));
   });
 
-  const canControl = ["admin", "controller", "caretaker"].includes(role);
-  byId("stop-bar").classList.toggle("hidden", !canControl);
+  // Home role-layered cards
+  byId("card-schedule-story").classList.toggle("hidden", !["admin", "controller"].includes(role));
+  byId("card-admin-hydraulics").classList.toggle("hidden", role !== "admin");
 
   // Settings sections
-  byId("sec-admin-hw").classList.toggle("hidden", role !== "admin");
-  byId("sec-safety").classList.toggle("hidden", role !== "admin");
-  byId("sec-ferts").classList.toggle("hidden", role !== "admin");
-  byId("sec-users").classList.toggle("hidden", role !== "admin");
+  const isAdmin = role === "admin";
+  byId("sec-admin-preview").classList.toggle("hidden", !isAdmin);
+  byId("sec-zone-sensors").classList.toggle("hidden", !isAdmin);
+  byId("sec-admin-hw").classList.toggle("hidden", !isAdmin);
+  byId("sec-safety").classList.toggle("hidden", !isAdmin);
+  byId("sec-ferts").classList.toggle("hidden", !isAdmin);
+  byId("sec-users").classList.toggle("hidden", !isAdmin);
   byId("sec-schedule").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-audit").classList.toggle("hidden", !["admin", "controller"].includes(role));
 }
@@ -146,12 +278,10 @@ function buildStaticChips() {
   state.fertZones = new Set([allowed[0] || 1]);
   state.chartZone = null;
 
-  // Control: Run zone chips
   renderToggleChips("run-zone-chips", allowed, state.runZones);
   renderToggleChips("fert-zone-chips", allowed, state.fertZones);
   renderToggleChips("nu-zone-chips", [1, 2, 3, 4, 5, 6], state.newUserZones);
 
-  // Analytics scope chips
   const scopeEl = byId("chart-scope-chips");
   const scopeBtns = [`<button type="button" class="chip selected-green" data-zone="all">Overall Farm</button>`];
   allowed.forEach((z) => {
@@ -168,7 +298,6 @@ function buildStaticChips() {
     });
   });
 
-  // Schedule peak litre inputs
   const schedWrap = byId("sched-zone-inputs");
   schedWrap.innerHTML = [1, 2, 3, 4, 5, 6]
     .map(
@@ -203,17 +332,214 @@ function renderToggleChips(containerId, zones, selectedSet) {
   });
 }
 
-// ---------- Live Status ----------
+// ---------- Live Status, Weather Sky & Narrative Story ----------
 
 async function refreshStatus() {
   if (!state.user) return;
   try {
     const data = await api("/api/status");
+    state.user = data.user;
     state.farm = data.farm;
     renderLiveStatus();
   } catch (err) {
     byId("header-ha-status").textContent = "Offline / reconnecting...";
   }
+}
+
+function renderWeather(wx) {
+  if (!wx) return;
+  const scene = wx.sky_scene || "partlycloudy";
+  if (window.WeatherFX) {
+    window.WeatherFX.setScene(scene);
+  }
+
+  byId("wx-ico").textContent = wxIcon(wx.preview_override || wx.condition || scene);
+  byId("wx-temp").textContent = wx.temperature_c !== null && wx.temperature_c !== undefined ? `${fmt(wx.temperature_c, 1)}°C` : "--°C";
+  byId("wx-hum").textContent = wx.humidity_pct !== null && wx.humidity_pct !== undefined ? `${Math.round(wx.humidity_pct)}%` : "--%";
+  byId("wx-wind").textContent = wx.wind_kmh !== null && wx.wind_kmh !== undefined ? fmt(wx.wind_kmh, 0) : "--";
+
+  const previewTag = wx.preview_override ? ` [Preview: ${wx.preview_override}]` : "";
+  byId("wx-story").textContent = `Next 3–6 h: ${sceneLabel(scene)}${previewTag}`;
+
+  const rainPill = byId("wx-rain-pill");
+  const rain6 = Number(wx.rain_next_6h_mm || 0);
+  const rainToday = Number(wx.rain_today_mm || 0);
+  if (rain6 > 0 || rainToday > 0) {
+    rainPill.textContent = `Rain ${rain6 > 0 ? rain6.toFixed(1) + " mm (6h)" : rainToday.toFixed(1) + " mm today"}`;
+    rainPill.classList.remove("hidden");
+  } else {
+    rainPill.classList.add("hidden");
+  }
+  byId("wx-skip-pill").classList.toggle("hidden", !wx.rain_skip_active);
+
+  // Hourly forecast slots
+  const hourly = wx.hourly || [];
+  byId("wx-hourly-row").innerHTML = hourly.length === 0
+    ? `<div class="muted">Hourly forecast unavailable</div>`
+    : hourly.map((h) => {
+        const tm = String(h.datetime || "").slice(11, 16) || "--:--";
+        const mm = Number(h.precipitation || 0);
+        const prob = h.precipitation_probability !== undefined && h.precipitation_probability !== null ? `${Math.round(h.precipitation_probability)}%` : "";
+        return `
+          <div class="fc-slot">
+            <div class="fc-time">${escHtml(tm)}</div>
+            <div style="font-size:1.15rem">${wxIcon(h.condition)}</div>
+            <div class="fc-temp">${fmt(h.temperature, 0)}°</div>
+            <div class="fc-rain">${mm > 0 ? mm.toFixed(1) + "mm" : prob || "dry"}</div>
+          </div>`;
+      }).join("");
+
+  // Daily forecast slots
+  const daily = wx.daily || [];
+  byId("wx-daily-row").innerHTML = daily.length === 0
+    ? `<div class="muted">Daily forecast unavailable</div>`
+    : daily.map((d) => {
+        const dtLbl = String(d.datetime || "").slice(5, 10);
+        const mm = Number(d.precipitation || 0);
+        return `
+          <div class="fc-slot">
+            <div class="fc-time">${escHtml(dtLbl)}</div>
+            <div style="font-size:1.15rem">${wxIcon(d.condition)}</div>
+            <div class="fc-temp">${fmt(d.temperature, 0)}° / ${fmt(d.templow, 0)}°</div>
+            <div class="fc-rain">${mm > 0 ? mm.toFixed(1) + "mm" : "0 mm"}</div>
+          </div>`;
+      }).join("");
+}
+
+function renderStoryHero(f) {
+  const hero = byId("story-hero");
+  const eyebrow = byId("story-eyebrow-text");
+  const headline = byId("story-headline");
+  const sub = byId("story-sub");
+  const listEl = byId("run-zone-list");
+  const stopBtn = byId("btn-stop-all");
+  const previewActions = byId("story-preview-actions");
+
+  const hasFault = f.fault && f.fault !== "none" && f.fault !== "unknown";
+  const activeRun = f.active_run || null;
+  const canControl = ["admin", "controller", "caretaker"].includes(state.user.role);
+
+  hero.classList.remove("active-run", "active-fert", "state-fault");
+  previewActions.classList.toggle("hidden", !(activeRun && activeRun.is_preview && state.user.real_role === "admin"));
+
+  if (hasFault) {
+    hero.classList.add("state-fault");
+    eyebrow.textContent = "ATTENTION — FAULT LATCHED";
+    headline.textContent = `Irrigation paused: ${f.fault}`;
+    sub.textContent = state.user.role === "admin"
+      ? "Inspect pump-room hydraulics before clearing the fault."
+      : "An Admin must inspect the pump room and clear this fault.";
+    listEl.classList.add("hidden");
+    stopBtn.classList.add("hidden");
+    return;
+  }
+
+  if (activeRun && activeRun.zones && activeRun.zones.length > 0) {
+    const isFert = Boolean(activeRun.has_fertigation);
+    hero.classList.add(isFert ? "active-fert" : "active-run");
+
+    const doneZs = activeRun.zones.filter((z) => z.status === "done").map((z) => `Z${z.zone}`);
+    const runZs = activeRun.zones.filter((z) => z.status === "in_progress");
+    const queuedZs = activeRun.zones.filter((z) => z.status === "queued").map((z) => `Z${z.zone}`);
+    const unit = activeRun.fert_unit || "kg";
+
+    eyebrow.textContent = activeRun.is_preview
+      ? "PREVIEW SIMULATION (NO RELAYS SWITCHED)"
+      : isFert
+        ? `FERTIGATION ACTIVE · ${activeRun.fertiliser_type.toUpperCase()}`
+        : "IRRIGATION ACTIVE";
+
+    if (isFert) {
+      const perZoneTarget = activeRun.zones[0]?.fert_target || 0;
+      const runSummary = runZs.length > 0
+        ? `Z${runZs[0].zone} in progress (${fmt(runZs[0].fert_done, 1)} / ${fmt(runZs[0].fert_target, 1)} ${unit})`
+        : "Finishing dose";
+      headline.textContent = `${activeRun.fertiliser_type} — ${fmt(perZoneTarget, 1)} ${unit}/zone · ${runSummary}`;
+      const parts = [];
+      if (doneZs.length) parts.push(`Done: ${doneZs.join(", ")}`);
+      if (queuedZs.length) parts.push(`Queued: ${queuedZs.join(", ")}`);
+      parts.push(`Overall ${Math.round(activeRun.overall_progress_pct || 0)}% · ETA ~${fmt(activeRun.eta_min, 0)} min`);
+      sub.textContent = parts.join(" · ");
+    } else {
+      const targetStr = activeRun.mode === "time"
+        ? `${fmt(activeRun.zones.reduce((a, z) => a + Number(z.time_done_min || 0), 0), 1)} / ${fmt(activeRun.zones.reduce((a, z) => a + Number(z.time_target_min || 0), 0), 0)} min`
+        : `${Math.round(activeRun.total_water_done_l || 0).toLocaleString()} / ${Math.round(activeRun.total_water_target_l || 0).toLocaleString()} L`;
+      const activeNames = runZs.map((z) => `Z${z.zone}`).join(", ") || "Zones";
+      headline.textContent = `Watering ${activeNames} — ${targetStr} (${Math.round(activeRun.overall_progress_pct || 0)}%)`;
+      const parts = [];
+      if (doneZs.length) parts.push(`Completed: ${doneZs.join(", ")}`);
+      if (queuedZs.length) parts.push(`Queued: ${queuedZs.join(", ")}`);
+      parts.push(`ETA ~${fmt(activeRun.eta_min, 0)} min`);
+      sub.textContent = parts.join(" · ");
+    }
+
+    // Per-zone progress rows
+    listEl.innerHTML = activeRun.zones.map((z) => {
+      const pct = Math.max(0, Math.min(100, Number(z.progress_pct || 0)));
+      const badgeCls = z.status === "done" ? "ok" : z.status === "in_progress" ? "info" : "";
+      const statusLbl = z.status === "done" ? "Done ✓" : z.status === "in_progress" ? "In Progress" : "Queued";
+      const barCls = z.status === "done" ? "done" : z.status === "queued" ? "queued" : isFert ? "fert" : "water";
+
+      const waterLbl = activeRun.mode === "time"
+        ? `Time: ${fmt(z.time_done_min, 1)} / ${fmt(z.time_target_min, 0)} min`
+        : `Water: ${Math.round(z.water_done_l || 0).toLocaleString()} / ${Math.round(z.water_target_l || 0).toLocaleString()} L`;
+
+      const fertLbl = isFert && z.fert_target > 0
+        ? `<strong>${escHtml(activeRun.fertiliser_type)}: ${fmt(z.fert_done, 1)} / ${fmt(z.fert_target, 1)} ${escHtml(z.fert_unit || unit)}</strong>`
+        : "";
+
+      return `
+        <div class="run-zone-row rz-${escHtml(z.status)}">
+          <div class="rz-top">
+            <strong>Zone ${z.zone}</strong>
+            <span class="status-pill ${badgeCls}">${statusLbl} · ${Math.round(pct)}%</span>
+          </div>
+          <div class="rz-bar-track">
+            <div class="rz-bar-fill ${barCls}" style="width:${pct.toFixed(1)}%"></div>
+          </div>
+          <div class="rz-detail">
+            <span>${waterLbl}</span>
+            <span>${fertLbl || (z.status === "in_progress" ? `~${fmt(z.eta_min, 0)} min left` : "")}</span>
+          </div>
+        </div>`;
+    }).join("");
+    listEl.classList.remove("hidden");
+    stopBtn.classList.toggle("hidden", !(canControl && !activeRun.is_preview));
+    return;
+  }
+
+  // IDLE NARRATIVE STORY
+  listEl.classList.add("hidden");
+  stopBtn.classList.add("hidden");
+  const zSoil = f.zone_soil || {};
+  const zEntries = Object.values(zSoil).filter((z) => z.moisture_pct !== null && z.moisture_pct !== undefined);
+  let driest = null;
+  zEntries.forEach((z) => {
+    if (!driest || z.moisture_pct < driest.moisture_pct) driest = z;
+  });
+
+  const scopeWord = state.user.role === "viewer" ? "Your assigned zones are" : "Farm is";
+  eyebrow.textContent = "IRRIGATION IDLE · LIVE SOIL HUMIDITY MAP";
+  if (driest && driest.moisture_pct < (driest.dry_pct || 22)) {
+    headline.textContent = `${scopeWord} resting — Zone ${driest.zone} is driest at ${Math.round(driest.moisture_pct)}%`;
+  } else if (f.farm_avg_moisture_pct !== null && f.farm_avg_moisture_pct !== undefined) {
+    headline.textContent = `${scopeWord} resting — Soil moisture averaging ${Math.round(f.farm_avg_moisture_pct)}%`;
+  } else {
+    headline.textContent = `${scopeWord} idle and ready`;
+  }
+
+  const subParts = [];
+  if (f.weather && f.weather.rain_skip_active) {
+    subParts.push("Today's auto-run skipped for forecast rain");
+  }
+  if (f.last_run) {
+    const lz = (f.last_run.zones || []).map((z) => `Z${z.zone}`).join(", ");
+    if (lz) subParts.push(`Last run: ${lz} (${Math.round(f.last_run.total_water_done_l || 0).toLocaleString()} L)`);
+  }
+  if (f.water_today_m3 !== null && f.water_today_m3 !== undefined && state.user.role !== "viewer") {
+    subParts.push(`Water today: ${fmt(f.water_today_m3, 2)} m³`);
+  }
+  sub.textContent = subParts.join(" · ") || "Tap any zone on the map to inspect moisture, soil EC, and history.";
 }
 
 function renderLiveStatus() {
@@ -232,21 +558,14 @@ function renderLiveStatus() {
   } else {
     badge.textContent = "DEMO";
     badge.classList.remove("live");
-    byId("header-ha-status").textContent = "Demo Mode (set HA_URL to connect)";
+    byId("header-ha-status").textContent = "Demo Mode";
   }
 
-  // State banner
-  const banner = byId("state-banner");
-  const stLower = String(f.state || "idle").toLowerCase();
-  const hasFault = f.fault && f.fault !== "none" && f.fault !== "unknown";
-  banner.classList.toggle("state-running", stLower.includes("run") || f.pump_running);
-  banner.classList.toggle("state-fault", hasFault || stLower.includes("fault"));
-  byId("live-state").textContent = f.state || "unknown";
-  byId("live-last-event").textContent = f.last_event || "Ready";
-  byId("live-water-today").textContent = fmt(f.water_today_m3, 2, "0.00");
-  byId("live-daily-target").textContent = fmt(f.daily_target_l, 0, "0");
+  renderWeather(f.weather);
+  renderStoryHero(f);
 
   // Fault banner
+  const hasFault = f.fault && f.fault !== "none" && f.fault !== "unknown";
   const fb = byId("fault-banner");
   fb.classList.toggle("hidden", !hasFault);
   if (hasFault) {
@@ -254,54 +573,52 @@ function renderLiveStatus() {
     byId("btn-clear-fault-top").classList.toggle("hidden", state.user.role !== "admin");
   }
 
-  // Hydraulics
-  byId("m-p1").textContent = fmt(f.p1_bar, 2);
-  byId("m-p2").textContent = fmt(f.p2_bar, 2);
-  byId("m-dp").textContent = fmt(f.filter_dp_bar, 2);
-  byId("m-flow").textContent = fmt(f.flow_m3h, 1);
-  byId("m-tank").textContent = fmt(f.tank_kg, 1);
-  byId("m-fert-valve").textContent = f.fert_valve ? "OPEN" : "CLOSED";
+  // Living Surveyed Farm Map
+  const zCount = (state.user.allowed_zones || []).length;
+  byId("map-subtitle").textContent = state.user.role === "viewer"
+    ? `Showing your ${zCount} assigned zone${zCount === 1 ? "" : "s"}`
+    : (f.active_run ? "Active cycle · moving water fill" : "Soil humidity gradient · tap a zone");
 
-  // Hardware pills
-  const pills = [
-    { label: f.grid_ok ? "3-Phase OK" : "3-Phase LOST", cls: f.grid_ok ? "ok" : "bad" },
-    { label: f.auto_sel ? "Selector AUTO" : "Selector MANUAL/OFF", cls: f.auto_sel ? "ok" : "warn" },
-    { label: f.pump_running ? "Pump RUNNING" : "Pump OFF", cls: f.pump_running ? "ok" : "" },
-    { label: f.kill_switch_allowed ? "7.5 hp Allowed" : "7.5 hp KILLED", cls: f.kill_switch_allowed ? "ok" : "bad" },
-    { label: f.tripped ? "E-Stop / Overload TRIP" : "No Overload Trip", cls: f.tripped ? "bad" : "ok" },
-    { label: f.filter_needs_cleaning ? "Filter Clean Needed" : "Filter OK", cls: f.filter_needs_cleaning ? "warn" : "ok" }
-  ];
-  byId("hw-pills").innerHTML = pills
-    .map((p) => `<span class="status-pill ${p.cls}">${escHtml(p.label)}</span>`)
-    .join("");
+  renderFarmMap(
+    byId("farm-map-container"),
+    f,
+    state.user,
+    (z) => openZoneDrawer(z),
+    () => openPumpRoomDrawer()
+  );
 
-  // Zones
-  const zoneKeys = Object.keys(f.zones || {}).sort((a, b) => Number(a) - Number(b));
-  byId("zones-scope-note").textContent =
-    state.user.role === "viewer" ? `(Assigned: ${zoneKeys.map((z) => "Z" + z).join(", ")})` : "(All 6 Zones)";
-  byId("zones-grid").innerHTML = zoneKeys
-    .map((zk) => {
-      const z = f.zones[zk];
-      return `
-        <div class="zone-card ${z.valve ? "open" : ""}">
-          <div class="zone-head">
-            <span>Zone ${zk}</span>
-            <span class="zone-dot"></span>
-          </div>
-          <div class="zone-meta">${z.valve ? "OPEN — watering" : "Closed"}</div>
-          <div class="zone-meta">Owed: <strong>${fmt(z.owed_l, 0, "0")} L</strong></div>
-        </div>`;
-    })
-    .join("");
+  // Schedule story (Controller & Admin)
+  if (f.schedule && ["admin", "controller"].includes(state.user.role)) {
+    const s = f.schedule;
+    const tStr = String(s.start_time || "05:30").slice(0, 5);
+    byId("schedule-story-text").textContent = s.enabled
+      ? (s.skipped_today
+          ? `Daily schedule (${tStr}) was auto-skipped today because forecast rain exceeded ${fmt(s.rain_skip_mm, 0)} mm. Season factor: ${fmt(s.season_factor, 2)}.`
+          : `Daily schedule ON at ${tStr} · Today's scaled target: ${Math.round(f.daily_target_l || 0).toLocaleString()} L (season factor ${fmt(s.season_factor, 2)}, rain skip ≥ ${fmt(s.rain_skip_mm, 0)} mm).`)
+      : `Daily automatic schedule is currently OFF. Season factor: ${fmt(s.season_factor, 2)}.`;
+  }
 
-  // Live Soil
-  const s = f.soil || {};
-  byId("soil-ms01").textContent = fmt(s.ms01_moisture_pct, 1);
-  byId("soil-s2108-zone").textContent = `Z${s.s2108_zone || 1}`;
-  byId("soil-s2108-m").textContent = fmt(s.s2108_moisture_pct, 1);
-  byId("soil-s2108-t").textContent = fmt(s.s2108_temp_c, 1);
-  byId("soil-s2108-ec").textContent = fmt(s.s2108_ec_ds_m, 2);
-  byId("soil-s2108-pec").textContent = fmt(s.s2108_pore_ec_ds_m, 2);
+  // Admin Hydraulics card
+  if (state.user.role === "admin") {
+    byId("m-p1").textContent = fmt(f.p1_bar, 2);
+    byId("m-p2").textContent = fmt(f.p2_bar, 2);
+    byId("m-dp").textContent = fmt(f.filter_dp_bar, 2);
+    byId("m-flow").textContent = fmt(f.flow_m3h, 1);
+    byId("m-tank").textContent = fmt(f.tank_kg, 1);
+    byId("live-water-today").textContent = fmt(f.water_today_m3, 2, "0.00");
+
+    const pills = [
+      { label: f.grid_ok ? "3-Phase OK" : "3-Phase LOST", cls: f.grid_ok ? "ok" : "bad" },
+      { label: f.auto_sel ? "Selector AUTO" : "Selector MANUAL/OFF", cls: f.auto_sel ? "ok" : "warn" },
+      { label: f.pump_running ? "Pump RUNNING" : "Pump OFF", cls: f.pump_running ? "ok" : "" },
+      { label: f.kill_switch_allowed ? "7.5 hp Allowed" : "7.5 hp KILLED", cls: f.kill_switch_allowed ? "ok" : "bad" },
+      { label: f.tripped ? "Overload / E-Stop TRIP" : "No Trip", cls: f.tripped ? "bad" : "ok" },
+      { label: f.filter_needs_cleaning ? "Filter Clean Needed" : "Filter OK", cls: f.filter_needs_cleaning ? "warn" : "ok" }
+    ];
+    byId("hw-pills").innerHTML = pills
+      .map((p) => `<span class="status-pill ${p.cls}">${escHtml(p.label)}</span>`)
+      .join("");
+  }
 
   // Sync schedule & safety form defaults once
   if (f.schedule && !state.scheduleLoaded) {
@@ -327,6 +644,138 @@ function renderLiveStatus() {
   }
 }
 
+// ---------- Contextual Zone & Pump Room Bottom Sheets ----------
+
+function openZoneDrawer(z) {
+  const f = state.farm;
+  if (!f) return;
+  const zs = (f.zone_soil || {})[String(z)] || {};
+  const live = (f.zones || {})[String(z)] || {};
+  const activeRun = f.active_run || null;
+  const rz = activeRun && activeRun.zones ? activeRun.zones.find((item) => Number(item.zone) === z) : null;
+
+  byId("drawer-title").textContent = `${zs.label || "Zone " + z} · ${zs.crop || "Vegetables"}`;
+
+  let srcDesc = "Farm Average (no zone sensor override)";
+  if (zs.source === "zone_sensor") {
+    srcDesc = `Dedicated HA Sensor (${zs.soil_sensor_entity})`;
+  } else if (zs.is_override) {
+    srcDesc = `${String(zs.source || "S2108").toUpperCase()} reading (${fmt(zs.age_hours, 1)}h ago · overrides farm avg)`;
+  }
+
+  let runBlock = "";
+  if (rz) {
+    const fStr = activeRun.has_fertigation && rz.fert_target > 0
+      ? `<p style="margin:6px 0 0"><strong>${escHtml(activeRun.fertiliser_type)}:</strong> ${fmt(rz.fert_done, 1)} / ${fmt(rz.fert_target, 1)} ${escHtml(rz.fert_unit || "kg")}</p>`
+      : "";
+    runBlock = `
+      <div class="metric-box" style="margin-bottom:10px;border-color:rgba(56,189,248,0.5)">
+        <div class="metric-label">Current Cycle · ${escHtml(rz.status.replace("_", " "))}</div>
+        <div class="metric-val">${Math.round(rz.progress_pct || 0)}% <span class="metric-unit">(${Math.round(rz.water_done_l || 0)} / ${Math.round(rz.water_target_l || 0)} L)</span></div>
+        ${fStr}
+      </div>`;
+  }
+
+  const lf = zs.last_fertigation;
+  const lfText = lf
+    ? `${escHtml(lf.fertiliser_type)} (${fmt(lf.actual_kg ?? lf.target_kg, 1)} ${escHtml(lf.unit || "kg")}) on ${escHtml(String(lf.ts || "").slice(0, 10))}`
+    : "None logged yet";
+
+  const canControl = ["admin", "controller", "caretaker"].includes(state.user.role);
+  const actionsHtml = canControl
+    ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+        <button type="button" class="btn btn-primary btn-sm" id="drw-go-irrigate">Irrigate Z${z}</button>
+        <button type="button" class="btn btn-accent btn-sm" id="drw-go-fertigate">Fertigate Z${z}</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="drw-go-spot">Log S2108 Z${z}</button>
+      </div>`
+    : `<p class="muted" style="margin-top:12px">Read-only Tenant / Spectator view.</p>`;
+
+  byId("drawer-body").innerHTML = `
+    ${runBlock}
+    <div class="grid-2">
+      <div class="metric-box">
+        <div class="metric-label">Soil Humidity</div>
+        <div class="metric-val">${zs.moisture_pct !== null && zs.moisture_pct !== undefined ? fmt(zs.moisture_pct, 1) : "--"}<span class="metric-unit">%</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">Water Today</div>
+        <div class="metric-val">${Math.round(zs.water_today_l || 0).toLocaleString()}<span class="metric-unit">L</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">Soil Temp / EC</div>
+        <div class="metric-val">${fmt(zs.temp_c, 1)}°C <span class="metric-unit">· ${fmt(zs.ec_ds_m, 2)} dS/m</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">Valve / Owed</div>
+        <div class="metric-val">${live.valve ? "OPEN" : "Closed"} <span class="metric-unit">· ${Math.round(live.owed_l || 0)} L</span></div>
+      </div>
+    </div>
+    <p class="muted" style="margin:10px 0 4px"><strong>Humidity source:</strong> ${escHtml(srcDesc)}</p>
+    <p class="muted" style="margin:4px 0"><strong>Last fertigation:</strong> ${lfText}</p>
+    ${actionsHtml}
+  `;
+
+  byId("drawer-backdrop").classList.remove("hidden");
+
+  if (canControl) {
+    byId("drw-go-irrigate").addEventListener("click", () => {
+      closeDrawer();
+      state.runZones = new Set([z]);
+      renderToggleChips("run-zone-chips", state.user.allowed_zones, state.runZones);
+      switchTab("control");
+    });
+    byId("drw-go-fertigate").addEventListener("click", () => {
+      closeDrawer();
+      state.fertZones = new Set([z]);
+      renderToggleChips("fert-zone-chips", state.user.allowed_zones, state.fertZones);
+      switchTab("control");
+    });
+    byId("drw-go-spot").addEventListener("click", () => {
+      closeDrawer();
+      byId("spot-zone").value = String(z);
+      switchTab("control");
+    });
+  }
+}
+
+function openPumpRoomDrawer() {
+  const f = state.farm;
+  if (!f || state.user.role !== "admin") return;
+  byId("drawer-title").textContent = "Pump Room & Hydraulics (Admin)";
+  byId("drawer-body").innerHTML = `
+    <div class="grid-2">
+      <div class="metric-box"><div class="metric-label">P1 Before Filter</div><div class="metric-val">${fmt(f.p1_bar, 2)} <span class="metric-unit">bar</span></div></div>
+      <div class="metric-box"><div class="metric-label">P2 After Filter</div><div class="metric-val">${fmt(f.p2_bar, 2)} <span class="metric-unit">bar</span></div></div>
+      <div class="metric-box"><div class="metric-label">Filter ΔP</div><div class="metric-val">${fmt(f.filter_dp_bar, 2)} <span class="metric-unit">bar</span></div></div>
+      <div class="metric-box"><div class="metric-label">Flow Rate</div><div class="metric-val">${fmt(f.flow_m3h, 1)} <span class="metric-unit">m³/h</span></div></div>
+    </div>
+    <p class="muted" style="margin:10px 0"><strong>Last event:</strong> ${escHtml(f.last_event || "--")} · <strong>Fault:</strong> ${escHtml(f.fault || "none")}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button type="button" class="btn btn-danger btn-sm" id="drw-stop">STOP ALL</button>
+      <button type="button" class="btn btn-accent btn-sm" id="drw-clear-fault">Clear Fault</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="drw-kill-toggle">${f.kill_switch_allowed ? "Kill 7.5 hp Pump" : "Allow 7.5 hp Pump"}</button>
+    </div>
+  `;
+  byId("drawer-backdrop").classList.remove("hidden");
+
+  byId("drw-stop").addEventListener("click", async () => {
+    try { await api("/api/control/stop", { method: "POST" }); toast("STOP ALL sent"); closeDrawer(); await refreshStatus(); } catch (e) { toast(e.message, true); }
+  });
+  byId("drw-clear-fault").addEventListener("click", async () => {
+    try { await api("/api/control/clear-fault", { method: "POST" }); toast("Fault cleared"); closeDrawer(); await refreshStatus(); } catch (e) { toast(e.message, true); }
+  });
+  byId("drw-kill-toggle").addEventListener("click", async () => {
+    const next = !f.kill_switch_allowed;
+    if (!next && !window.confirm("Lock OFF the 7.5 hp pump kill switch?")) return;
+    try { await api("/api/control/kill-switch", { method: "POST", body: { allowed: next } }); toast(next ? "7.5 hp pump ALLOWED" : "7.5 hp pump KILLED"); closeDrawer(); await refreshStatus(); } catch (e) { toast(e.message, true); }
+  });
+}
+
+function closeDrawer() {
+  byId("drawer-backdrop").classList.add("hidden");
+}
+
 // ---------- Fertilisers ----------
 
 async function loadFertilisers() {
@@ -335,10 +784,20 @@ async function loadFertilisers() {
     state.fertilisers = data.fertilisers || [];
     const sel = byId("fert-type-select");
     sel.innerHTML = state.fertilisers
-      .map((f) => `<option value="${escHtml(f.name)}">${escHtml(f.name)}${f.description ? " — " + escHtml(f.description) : ""}</option>`)
+      .map((f) => `<option value="${escHtml(f.name)}" data-unit="${escHtml(f.default_unit || "kg")}">${escHtml(f.name)} (${escHtml(f.default_unit || "kg")})${f.description ? " — " + escHtml(f.description) : ""}</option>`)
       .join("");
+    syncSelectedFertUnit();
   } catch (err) {
     toast(err.message, true);
+  }
+}
+
+function syncSelectedFertUnit() {
+  const sel = byId("fert-type-select");
+  const opt = sel.options[sel.selectedIndex];
+  if (opt) {
+    const u = opt.getAttribute("data-unit") || "kg";
+    byId("fert-unit-select").value = u;
   }
 }
 
@@ -357,7 +816,6 @@ async function loadAnalytics() {
     byId("kpi-fert").textContent = fmt(f.total_kg, 2, "0.00");
     byId("kpi-fert-runs").textContent = String((f.records || []).length);
 
-    // Water chart + per-zone breakdown
     const zoneKeys = Object.keys(w.per_zone_totals || {}).sort((a, b) => Number(a) - Number(b));
     renderWaterBarChart(byId("chart-water"), w.days || [], zoneKeys);
 
@@ -375,12 +833,10 @@ async function loadAnalytics() {
       })
       .join("");
 
-    // Fertigation chart + ledger
     renderFertChart(byId("chart-fert"), byId("fert-type-breakdown"), f);
     state.lastFertRecords = f.records || [];
     renderFertLedger();
 
-    // Soil charts + latest table
     renderSoilLineChart(byId("chart-soil-moisture"), s.series, "moisture_pct", "%", "No soil moisture readings in this range.");
     renderSoilLineChart(byId("chart-soil-temp"), s.series, "temp_c", "°C", "No soil temperature readings in this range.");
     renderSoilLineChart(byId("chart-soil-ec"), s.series, "ec_ds_m", "dS/m", "No soil EC readings in this range.");
@@ -426,14 +882,15 @@ function renderFertLedger() {
   tbody.innerHTML = rows
     .map((r) => {
       const zStr = (r.zones || []).map((z) => `Z${z}`).join(", ");
-      const act = r.actual_kg !== null && r.actual_kg !== undefined ? `${fmt(r.actual_kg, 2)} kg` : "pending";
+      const unit = r.unit || "kg";
+      const act = r.actual_kg !== null && r.actual_kg !== undefined ? `${fmt(r.actual_kg, 2)} ${unit}` : "pending";
       const srcCls = r.source === "tough" ? "tag-tough" : "tag-app";
       return `
         <tr>
           <td style="white-space:nowrap">${escHtml((r.ts || "").slice(0, 16).replace("T", " "))}</td>
           <td><strong>${escHtml(zStr)}</strong></td>
           <td>${escHtml(r.fertiliser_type)}</td>
-          <td>${fmt(r.target_kg, 2)} / <strong>${act}</strong></td>
+          <td>${fmt(r.target_kg, 2)} ${escHtml(unit)} / <strong>${escHtml(act)}</strong></td>
           <td>${escHtml(r.triggered_by)}</td>
           <td><span class="tag ${srcCls}">${escHtml(r.source)}</span></td>
           <td class="muted">${escHtml(r.notes || "")}</td>
@@ -447,9 +904,54 @@ function renderFertLedger() {
 async function loadSettingsData() {
   const role = state.user.role;
   if (role === "admin") {
-    await Promise.all([loadAdminFertilisers(), loadAdminUsers(), loadAuditLog()]);
+    await Promise.all([loadZoneConfigs(), loadAdminFertilisers(), loadAdminUsers(), loadAuditLog()]);
   } else if (role === "controller") {
     await loadAuditLog();
+  }
+}
+
+async function loadZoneConfigs() {
+  try {
+    const data = await api("/api/zones/config");
+    const s = data.settings || {};
+    byId("set-weather-preview").value = s.weather_preview || "";
+    byId("set-s2108-hours").value = s.s2108_override_hours || "48";
+    byId("set-weather-entity").value = s.weather_entity || "";
+
+    const zones = data.zones || {};
+    byId("zone-config-body").innerHTML = [1, 2, 3, 4, 5, 6]
+      .map((z) => {
+        const cfg = zones[String(z)] || { zone: z, crop: "Vegetables", soil_sensor_entity: "" };
+        return `
+          <tr>
+            <td><strong>Z${z}</strong></td>
+            <td><input type="text" id="zc-crop-${z}" value="${escHtml(cfg.crop || "")}" placeholder="Crop name" /></td>
+            <td><input type="text" id="zc-sensor-${z}" value="${escHtml(cfg.soil_sensor_entity || "")}" placeholder="e.g. sensor.z${z}_soil_moisture" /></td>
+            <td><button type="button" class="btn btn-primary btn-sm" data-save-zc="${z}">Save</button></td>
+          </tr>`;
+      })
+      .join("");
+
+    byId("zone-config-body").querySelectorAll("[data-save-zc]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const z = Number(btn.getAttribute("data-save-zc"));
+        try {
+          await api(`/api/zones/config/${z}`, {
+            method: "PATCH",
+            body: {
+              crop: byId(`zc-crop-${z}`).value.trim(),
+              soil_sensor_entity: byId(`zc-sensor-${z}`).value.trim()
+            }
+          });
+          toast(`Zone ${z} settings saved`);
+          await refreshStatus();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  } catch (err) {
+    toast(err.message, true);
   }
 }
 
@@ -462,6 +964,7 @@ async function loadAdminFertilisers() {
         (f) => `
         <tr>
           <td><strong>${escHtml(f.name)}</strong></td>
+          <td><span class="tag">${escHtml(f.default_unit || "kg")}</span></td>
           <td class="muted">${escHtml(f.description || "")}</td>
           <td><span class="tag">${f.active ? "Active" : "Archived"}</span></td>
           <td>
@@ -523,7 +1026,7 @@ async function loadAdminUsers() {
         try {
           await api(`/api/users/${id}`, { method: "PATCH", body: { active } });
           toast(active ? "User enabled" : "User disabled");
-          await loadAdminUsers();
+          await Promise.all([loadAdminUsers(), loadViewAsOptions()]);
         } catch (err) {
           toast(err.message, true);
         }
@@ -536,10 +1039,7 @@ async function loadAdminUsers() {
         const uname = btn.getAttribute("data-uname");
         const pw = window.prompt(`Enter new password for @${uname} (min 6 chars):`);
         if (!pw) return;
-        if (pw.length < 6) {
-          toast("Password must be at least 6 characters", true);
-          return;
-        }
+        if (pw.length < 6) return toast("Password must be at least 6 characters", true);
         try {
           await api(`/api/users/${id}`, { method: "PATCH", body: { password: pw } });
           toast(`Password reset for @${uname}`);
@@ -577,13 +1077,11 @@ async function loadAuditLog() {
   }
 }
 
-// ---------- Account ----------
-
 function renderAccount() {
   const u = state.user;
   byId("acc-name").textContent = u.display_name;
-  byId("acc-username").textContent = `@${u.username}`;
-  byId("acc-role").textContent = u.role.toUpperCase();
+  byId("acc-username").textContent = `@${u.real_username || u.username}`;
+  byId("acc-role").textContent = u.impersonating ? `${u.role.toUpperCase()} (previewing from Admin)` : u.role.toUpperCase();
   byId("acc-zones").textContent = (u.allowed_zones || []).map((z) => `Zone ${z}`).join(", ");
   byId("acc-perms").textContent = ROLE_DESCRIPTIONS[u.role] || "";
 }
@@ -591,7 +1089,6 @@ function renderAccount() {
 // ---------- Event Listeners ----------
 
 function wireEvents() {
-  // Login
   byId("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     byId("login-error").classList.add("hidden");
@@ -611,12 +1108,34 @@ function wireEvents() {
     }
   });
 
+  // Admin View-As role switcher
+  byId("view-as-select").addEventListener("change", (e) => {
+    applyViewAsSelection(e.target.value).catch((err) => toast(err.message, true));
+  });
+  byId("btn-exit-view-as").addEventListener("click", () => {
+    byId("view-as-select").value = "self";
+    applyViewAsSelection("self").catch((err) => toast(err.message, true));
+  });
+
+  // Weather strip expand/collapse
+  byId("weather-strip").addEventListener("click", () => {
+    state.weatherExpanded = !state.weatherExpanded;
+    byId("weather-expand").classList.toggle("hidden", !state.weatherExpanded);
+    byId("wx-chevron").textContent = state.weatherExpanded ? "Hide ▴" : "Forecast ▾";
+  });
+
+  // Drawer close
+  byId("btn-close-drawer").addEventListener("click", closeDrawer);
+  byId("drawer-backdrop").addEventListener("click", (e) => {
+    if (e.target === byId("drawer-backdrop")) closeDrawer();
+  });
+
   // Navigation
   document.querySelectorAll("#desktop-nav button, #bottom-nav button").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
   });
 
-  // STOP ALL buttons
+  // STOP ALL
   async function doStopAll() {
     try {
       await api("/api/control/stop", { method: "POST" });
@@ -629,7 +1148,7 @@ function wireEvents() {
   byId("btn-stop-all").addEventListener("click", doStopAll);
   byId("btn-stop-ctrl").addEventListener("click", doStopAll);
 
-  // Clear Fault (Admin)
+  // Clear Fault
   async function doClearFault() {
     try {
       await api("/api/control/clear-fault", { method: "POST" });
@@ -642,7 +1161,17 @@ function wireEvents() {
   byId("btn-clear-fault-top").addEventListener("click", doClearFault);
   byId("btn-clear-fault-admin").addEventListener("click", doClearFault);
 
-  // Run presets
+  // Run Mode Toggle (Litres vs Time)
+  byId("run-mode-seg").querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      byId("run-mode-seg").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.runMode = btn.getAttribute("data-mode");
+      byId("run-litres-panel").classList.toggle("hidden", state.runMode !== "litres");
+      byId("run-time-panel").classList.toggle("hidden", state.runMode !== "time");
+    });
+  });
+
   byId("run-litre-presets").querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       byId("run-litre-presets").querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
@@ -651,50 +1180,81 @@ function wireEvents() {
     });
   });
 
-  // Start Irrigation
+  byId("run-time-presets").querySelectorAll(".chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      byId("run-time-presets").querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
+      btn.classList.add("selected-green");
+      byId("run-minutes-input").value = btn.getAttribute("data-min");
+    });
+  });
+
+  // Start Irrigation (Litres OR Time)
   byId("btn-start-run").addEventListener("click", async () => {
     const zones = Array.from(state.runZones).sort((a, b) => a - b);
-    const litres = Number(byId("run-litres-input").value);
     if (zones.length === 0) return toast("Select at least one zone", true);
-    if (!litres || litres <= 0) return toast("Enter valid litres", true);
+    const body = { zones, mode: state.runMode };
+    if (state.runMode === "time") {
+      const mins = Number(byId("run-minutes-input").value);
+      if (!mins || mins <= 0) return toast("Enter valid minutes", true);
+      body.minutes_per_zone = mins;
+    } else {
+      const litres = Number(byId("run-litres-input").value);
+      if (!litres || litres <= 0) return toast("Enter valid litres", true);
+      body.litres_per_zone = litres;
+    }
     try {
-      await api("/api/control/run", {
-        method: "POST",
-        body: { zones, litres_per_zone: litres }
-      });
-      toast(`Started irrigation on Z${zones.join(", Z")} (${litres} L/zone)`);
+      await api("/api/control/run", { method: "POST", body });
+      toast(`Started irrigation on Z${zones.join(", Z")}`);
+      switchTab("now");
       await refreshStatus();
     } catch (err) {
       toast(err.message, true);
     }
   });
 
-  // Start Fertigation
+  // Fertigation form helpers
+  byId("fert-type-select").addEventListener("change", syncSelectedFertUnit);
+  byId("fert-water-mode").addEventListener("change", () => {
+    const isTime = byId("fert-water-mode").value === "time";
+    byId("fert-water-litres-wrap").classList.toggle("hidden", isTime);
+    byId("fert-water-min-wrap").classList.toggle("hidden", !isTime);
+  });
+
   byId("btn-start-fert").addEventListener("click", async () => {
     const zones = Array.from(state.fertZones).sort((a, b) => a - b);
     const ftype = byId("fert-type-select").value;
-    const kg = Number(byId("fert-kg-input").value);
+    const unit = byId("fert-unit-select").value;
+    const amt = Number(byId("fert-kg-input").value);
+    const perZone = byId("fert-scope-select").value === "per_zone";
+    const waterMode = byId("fert-water-mode").value;
     const waterL = Number(byId("fert-water-input").value || 0);
+    const waterMin = Number(byId("fert-water-min-input").value || 0);
     const maxMin = Number(byId("fert-maxmin-input").value || 20);
     const notes = byId("fert-notes-input").value.trim();
+
     if (zones.length === 0) return toast("Select at least one zone", true);
     if (!ftype) return toast("Select a fertiliser type", true);
-    if (!kg || kg <= 0) return toast("Enter valid dose in kg", true);
+    if (!amt || amt <= 0) return toast("Enter valid dose amount", true);
     try {
       await api("/api/control/fertigate", {
         method: "POST",
         body: {
           zones,
           fertiliser_type: ftype,
-          target_kg: kg,
+          target_kg: amt,
+          unit,
+          per_zone: perZone,
+          water_mode: waterMode,
           water_litres: waterL,
+          water_minutes: waterMode === "time" ? waterMin : null,
           max_minutes: maxMin,
           source: "app",
           notes
         }
       });
       byId("fert-notes-input").value = "";
-      toast(`Fertigation logged: ${kg} kg ${ftype} → Z${zones.join(", Z")}`);
+      toast(`Fertigation started: ${amt} ${unit}${perZone ? "/zone" : " total"} ${ftype}`);
+      switchTab("now");
       await refreshStatus();
     } catch (err) {
       toast(err.message, true);
@@ -716,14 +1276,14 @@ function wireEvents() {
       byId("spot-moisture").value = "";
       byId("spot-temp").value = "";
       byId("spot-ec").value = "";
-      toast(`Soil reading logged for Zone ${zone}`);
+      toast(`Soil reading logged for Zone ${zone} (now overrides farm avg on map)`);
       await refreshStatus();
     } catch (err) {
       toast(err.message, true);
     }
   });
 
-  // Chart days chips
+  // Chart range & ledger search
   byId("chart-days-chips").querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       byId("chart-days-chips").querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
@@ -732,36 +1292,62 @@ function wireEvents() {
       loadAnalytics();
     });
   });
-
   byId("fert-search").addEventListener("input", renderFertLedger);
+
+  // Admin Sky & Sensor Settings + Safe Preview Run
+  byId("btn-save-app-settings").addEventListener("click", async () => {
+    try {
+      await api("/api/settings/app", {
+        method: "PATCH",
+        body: {
+          weather_preview: byId("set-weather-preview").value,
+          s2108_override_hours: Number(byId("set-s2108-hours").value || 48),
+          weather_entity: byId("set-weather-entity").value.trim()
+        }
+      });
+      toast("Sky & sensor settings updated");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  byId("btn-preview-fert-run").addEventListener("click", async () => {
+    try {
+      await api("/api/preview/run", { method: "POST", body: { enabled: true } });
+      toast("Active fertigation simulation started (no relays switched)");
+      switchTab("now");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  async function stopPreviewRun() {
+    try {
+      await api("/api/preview/run", { method: "POST", body: { enabled: false } });
+      toast("Simulation ended — back to live idle map");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  byId("btn-stop-preview-run").addEventListener("click", stopPreviewRun);
+  byId("btn-end-preview-run").addEventListener("click", stopPreviewRun);
 
   // Kill Switch
   byId("btn-kill-on").addEventListener("click", async () => {
-    try {
-      await api("/api/control/kill-switch", { method: "POST", body: { allowed: true } });
-      toast("7.5 hp pump ALLOWED");
-      await refreshStatus();
-    } catch (err) {
-      toast(err.message, true);
-    }
+    try { await api("/api/control/kill-switch", { method: "POST", body: { allowed: true } }); toast("7.5 hp pump ALLOWED"); await refreshStatus(); } catch (err) { toast(err.message, true); }
   });
   byId("btn-kill-off").addEventListener("click", async () => {
     if (!window.confirm("Lock OFF the 7.5 hp pump kill switch?")) return;
-    try {
-      await api("/api/control/kill-switch", { method: "POST", body: { allowed: false } });
-      toast("7.5 hp pump KILLED");
-      await refreshStatus();
-    } catch (err) {
-      toast(err.message, true);
-    }
+    try { await api("/api/control/kill-switch", { method: "POST", body: { allowed: false } }); toast("7.5 hp pump KILLED"); await refreshStatus(); } catch (err) { toast(err.message, true); }
   });
 
-  // Save Schedule
+  // Schedule & Safety
   byId("btn-save-schedule").addEventListener("click", async () => {
     const peak = {};
-    for (let z = 1; z <= 6; z++) {
-      peak[String(z)] = Number(byId(`sched-z-${z}`).value || 0);
-    }
+    for (let z = 1; z <= 6; z++) peak[String(z)] = Number(byId(`sched-z-${z}`).value || 0);
     const timeVal = byId("sched-time").value;
     try {
       await api("/api/control/schedule", {
@@ -780,7 +1366,6 @@ function wireEvents() {
     }
   });
 
-  // Save Safety Limits
   byId("btn-save-safety").addEventListener("click", async () => {
     try {
       await api("/api/control/safety", {
@@ -804,20 +1389,21 @@ function wireEvents() {
   // Add Fertiliser
   byId("btn-add-fert").addEventListener("click", async () => {
     const name = byId("new-fert-name").value.trim();
+    const default_unit = byId("new-fert-unit").value;
     const description = byId("new-fert-desc").value.trim();
     if (!name) return toast("Enter fertiliser name", true);
     try {
-      await api("/api/fertilisers", { method: "POST", body: { name, description } });
+      await api("/api/fertilisers", { method: "POST", body: { name, description, default_unit } });
       byId("new-fert-name").value = "";
       byId("new-fert-desc").value = "";
-      toast(`Added fertiliser: ${name}`);
+      toast(`Added fertiliser: ${name} (${default_unit})`);
       await Promise.all([loadAdminFertilisers(), loadFertilisers()]);
     } catch (err) {
       toast(err.message, true);
     }
   });
 
-  // Create User role toggle for Viewer zones
+  // Create User
   byId("nu-role").addEventListener("change", () => {
     byId("nu-zones-wrap").classList.toggle("hidden", byId("nu-role").value !== "viewer");
   });
@@ -826,9 +1412,7 @@ function wireEvents() {
     e.preventDefault();
     const role = byId("nu-role").value;
     const allowed_zones = role === "viewer" ? Array.from(state.newUserZones).sort((a, b) => a - b) : [1, 2, 3, 4, 5, 6];
-    if (role === "viewer" && allowed_zones.length === 0) {
-      return toast("Select at least one zone for Viewer", true);
-    }
+    if (role === "viewer" && allowed_zones.length === 0) return toast("Select at least one zone for Viewer", true);
     try {
       await api("/api/users", {
         method: "POST",
@@ -844,7 +1428,7 @@ function wireEvents() {
       byId("nu-display").value = "";
       byId("nu-password").value = "";
       toast("User created");
-      await loadAdminUsers();
+      await Promise.all([loadAdminUsers(), loadViewAsOptions()]);
     } catch (err) {
       toast(err.message, true);
     }
@@ -852,7 +1436,7 @@ function wireEvents() {
 
   byId("btn-refresh-audit").addEventListener("click", loadAuditLog);
 
-  // Change own password
+  // Change Password
   byId("change-pw-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -873,9 +1457,7 @@ function wireEvents() {
 
   // Logout
   byId("btn-logout").addEventListener("click", async () => {
-    try {
-      await api("/api/auth/logout", { method: "POST" });
-    } catch (_) {}
+    try { await api("/api/auth/logout", { method: "POST" }); } catch (_) {}
     showLogin();
   });
 }
@@ -883,6 +1465,9 @@ function wireEvents() {
 // ---------- Init ----------
 
 async function boot() {
+  if (window.WeatherFX) {
+    window.WeatherFX.init("weather-canvas");
+  }
   wireEvents();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

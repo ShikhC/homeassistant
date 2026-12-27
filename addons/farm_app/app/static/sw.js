@@ -1,8 +1,10 @@
-const CACHE_NAME = "farm-app-shell-v1";
+const CACHE_NAME = "farm-app-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
   "/static/styles.css",
+  "/static/weather_fx.js",
+  "/static/farm_map.js",
   "/static/charts.js",
   "/static/app.js",
   "/static/icon.svg"

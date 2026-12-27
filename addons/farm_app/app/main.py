@@ -1,4 +1,4 @@
-"""FastAPI application for the Farm Role-Based Irrigation & Fertigation App."""
+"""FastAPI application for the Farm Role-Based Narrative Irrigation & Fertigation App."""
 from __future__ import annotations
 
 import asyncio
@@ -19,12 +19,13 @@ from .auth import (
     ensure_zones_allowed,
     get_current_user,
     hash_password,
+    require_real_admin,
     require_roles,
     verify_password,
 )
 from .config import Settings, load_settings
 from .db import ROLES, FarmDB
-from .ha_bridge import HABridge
+from .ha_bridge import VALID_SKY_SCENES, HABridge
 
 STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
 
@@ -43,14 +44,20 @@ class PasswordChangeReq(BaseModel):
 
 class RunZonesReq(BaseModel):
     zones: list[int] = Field(min_length=1, max_length=6)
-    litres_per_zone: float = Field(gt=0, le=50000)
+    mode: str = Field(default="litres", pattern="^(litres|time)$")
+    litres_per_zone: float | None = Field(default=None, gt=0, le=50000)
+    minutes_per_zone: float | None = Field(default=None, gt=0, le=360)
 
 
 class FertigateReq(BaseModel):
     zones: list[int] = Field(min_length=1, max_length=6)
     fertiliser_type: str = Field(min_length=1, max_length=80)
-    target_kg: float = Field(gt=0, le=100)
+    target_kg: float = Field(gt=0, le=500)
+    unit: str = Field(default="kg", pattern="^(kg|L|l)$")
+    per_zone: bool = Field(default=False)
+    water_mode: str = Field(default="litres", pattern="^(litres|time)$")
     water_litres: float = Field(default=1000, ge=0, le=50000)
+    water_minutes: float | None = Field(default=None, ge=0, le=360)
     max_minutes: int = Field(default=20, ge=1, le=120)
     source: str = Field(default="app", pattern="^(app|tough|ha)$")
     notes: str = Field(default="", max_length=300)
@@ -88,12 +95,32 @@ class SafetyReq(BaseModel):
 class FertiliserCreateReq(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=200)
+    default_unit: str = Field(default="kg", pattern="^(kg|L|l)$")
 
 
 class FertiliserUpdateReq(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=200)
+    default_unit: str | None = Field(default=None, pattern="^(kg|L|l)$")
     active: bool | None = None
+
+
+class ZoneConfigUpdateReq(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=40)
+    crop: str | None = Field(default=None, max_length=60)
+    soil_sensor_entity: str | None = Field(default=None, max_length=120)
+    dry_pct: float | None = Field(default=None, ge=0, le=80)
+    wet_pct: float | None = Field(default=None, ge=10, le=100)
+
+
+class AppSettingsUpdateReq(BaseModel):
+    s2108_override_hours: float | None = Field(default=None, ge=1, le=720)
+    weather_entity: str | None = Field(default=None, max_length=120)
+    weather_preview: str | None = Field(default=None, max_length=30)
+
+
+class PreviewRunReq(BaseModel):
+    enabled: bool
 
 
 class UserCreateReq(BaseModel):
@@ -118,7 +145,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
     db = FarmDB(cfg.db_path)
 
-    # Bootstrap initial admin if no users exist yet.
     if db.user_count() == 0:
         db.create_user(
             username=cfg.default_admin_user,
@@ -155,7 +181,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await task
             db.close()
 
-    app = FastAPI(title="Farm Irrigation & Fertigation App", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Farm Irrigation & Fertigation App", version="1.1.0", lifespan=lifespan)
     app.state.settings = cfg
     app.state.db = db
     app.state.ha = bridge
@@ -188,6 +214,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         db.log_audit(user["username"], user["role"], "login", "Signed in")
         user.pop("password_hash", None)
+        user["real_role"] = user["role"]
+        user["real_username"] = user["username"]
+        user["impersonating"] = False
+        user["impersonated_label"] = ""
         return {"user": user, "token": token}
 
     @app.post("/api/auth/logout")
@@ -198,6 +228,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/auth/me")
     def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         return {"user": user}
+
+    @app.get("/api/auth/view-as-options")
+    def view_as_options(_: dict[str, Any] = Depends(require_real_admin)) -> dict[str, Any]:
+        """Real Admin only: returns available roles + user accounts for the View-As dropdown."""
+        users = [
+            {
+                "id": u["id"],
+                "username": u["username"],
+                "display_name": u["display_name"],
+                "role": u["role"],
+                "allowed_zones": u["allowed_zones"],
+                "active": u["active"],
+            }
+            for u in db.list_users()
+            if u["active"]
+        ]
+        return {"roles": list(ROLES), "users": users}
 
     @app.post("/api/auth/password")
     def change_own_password(
@@ -231,22 +278,62 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not clean:
             raise HTTPException(status_code=400, detail="Select at least one valid zone (1-6)")
         ensure_zones_allowed(user, clean)
-        litres_vec = [body.litres_per_zone if (z in clean) else 0.0 for z in range(1, 7)]
+
+        if body.mode == "time":
+            if not body.minutes_per_zone or body.minutes_per_zone <= 0:
+                raise HTTPException(status_code=400, detail="minutes_per_zone is required when mode='time'")
+            litres_map = {
+                z: round((body.minutes_per_zone / 60.0) * bridge.zone_expected_flow_m3h(z) * 1000.0, 1)
+                for z in clean
+            }
+            minutes_map = {z: float(body.minutes_per_zone) for z in clean}
+        else:
+            if not body.litres_per_zone or body.litres_per_zone <= 0:
+                raise HTTPException(status_code=400, detail="litres_per_zone is required when mode='litres'")
+            litres_map = {z: float(body.litres_per_zone) for z in clean}
+            minutes_map = {
+                z: round((litres_map[z] / max(bridge.zone_expected_flow_m3h(z) * 1000.0, 1.0)) * 60.0, 1)
+                for z in clean
+            }
+
+        litres_vec = [litres_map.get(z, 0.0) for z in range(1, 7)]
         res = await bridge.call_service("esphome", "irrigation_run_zones", {"litres": litres_vec})
-        db.log_audit(
-            user["username"],
-            user["role"],
-            "run_zones",
-            f"Zones {clean}, {body.litres_per_zone:.0f} L each",
+
+        # Create live mission record so the narrative UI & water-fill map track exact progress
+        max_parallel = int(bridge._snapshot.get("safety", {}).get("zones_at_once") or 1)
+        zone_items = []
+        for idx, z in enumerate(clean):
+            zone_items.append({
+                "zone": z,
+                "water_target_l": litres_map[z],
+                "water_done_l": 0.0,
+                "time_target_min": minutes_map[z],
+                "time_done_min": 0.0,
+                "status": "in_progress" if idx < max_parallel else "queued",
+            })
+        run = db.create_run(
+            mode=body.mode,
+            zone_items=zone_items,
+            triggered_by=user["real_username"],
+            source="app",
+            has_fertigation=False,
         )
-        return {"ok": True, "zones": clean, "litres_per_zone": body.litres_per_zone, "bridge": res}
+        detail = (
+            f"Zones {clean}, {body.minutes_per_zone:.1f} min/zone"
+            if body.mode == "time"
+            else f"Zones {clean}, {body.litres_per_zone:.0f} L/zone"
+        )
+        db.log_audit(user["real_username"], user["role"], "run_zones", detail)
+        return {"ok": True, "zones": clean, "mode": body.mode, "run": run, "bridge": res}
 
     @app.post("/api/control/stop")
     async def stop_all(
         user: dict[str, Any] = Depends(require_roles("admin", "controller", "caretaker")),
     ) -> dict[str, Any]:
         res = await bridge.call_service("script", "irrigation_stop_all", {})
-        db.log_audit(user["username"], user["role"], "stop_all", "Emergency STOP ALL")
+        db.finish_active_runs(status="stopped")
+        bridge.set_preview_run(False)
+        db.log_audit(user["real_username"], user["role"], "stop_all", "Emergency STOP ALL")
         return {"ok": True, "bridge": res}
 
     @app.post("/api/control/fertigate")
@@ -259,33 +346,83 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Select at least one valid zone (1-6)")
         ensure_zones_allowed(user, clean)
 
-        # Start zone water if requested, then trigger dose with time cap.
-        if body.water_litres > 0:
-            litres_vec = [body.water_litres if (z in clean) else 0.0 for z in range(1, 7)]
+        unit = "L" if body.unit.upper() == "L" else "kg"
+        if body.per_zone:
+            fert_per_zone = float(body.target_kg)
+            total_fert = round(fert_per_zone * len(clean), 2)
+        else:
+            total_fert = float(body.target_kg)
+            fert_per_zone = round(total_fert / len(clean), 2)
+
+        if body.water_mode == "time" and body.water_minutes and body.water_minutes > 0:
+            litres_map = {
+                z: round((body.water_minutes / 60.0) * bridge.zone_expected_flow_m3h(z) * 1000.0, 1)
+                for z in clean
+            }
+            minutes_map = {z: float(body.water_minutes) for z in clean}
+        else:
+            litres_map = {z: float(body.water_litres) for z in clean}
+            minutes_map = {
+                z: round((litres_map[z] / max(bridge.zone_expected_flow_m3h(z) * 1000.0, 1.0)) * 60.0, 1)
+                for z in clean
+            }
+
+        total_water = round(sum(litres_map.values()), 1)
+        if total_water > 0:
+            litres_vec = [litres_map.get(z, 0.0) for z in range(1, 7)]
             await bridge.call_service("esphome", "irrigation_run_zones", {"litres": litres_vec})
+
+        bridge.capture_fert_baseline()
         res = await bridge.call_service(
             "esphome",
             "irrigation_dose",
-            {"kg": body.target_kg, "max_s": body.max_minutes * 60},
+            {"kg": total_fert, "max_s": body.max_minutes * 60},
         )
         record = db.log_fertigation(
             zones=clean,
             fertiliser_type=body.fertiliser_type,
-            target_kg=body.target_kg,
-            actual_kg=body.target_kg if cfg.demo_mode else None,
-            water_litres=body.water_litres * len(clean),
-            triggered_by=user["username"],
+            target_kg=total_fert,
+            actual_kg=total_fert if cfg.demo_mode else None,
+            water_litres=total_water,
+            triggered_by=user["real_username"],
             source=body.source,
-            status="completed" if cfg.demo_mode else "started",
+            status="started",
+            notes=body.notes,
+            unit=unit,
+        )
+
+        max_parallel = int(bridge._snapshot.get("safety", {}).get("zones_at_once") or 1)
+        zone_items = []
+        for idx, z in enumerate(clean):
+            zone_items.append({
+                "zone": z,
+                "water_target_l": litres_map[z],
+                "water_done_l": 0.0,
+                "time_target_min": minutes_map[z],
+                "time_done_min": 0.0,
+                "fert_target": fert_per_zone,
+                "fert_done": 0.0,
+                "fert_unit": unit,
+                "status": "in_progress" if idx < max_parallel else "queued",
+            })
+        run = db.create_run(
+            mode=body.water_mode,
+            zone_items=zone_items,
+            triggered_by=user["real_username"],
+            source=body.source,
+            has_fertigation=True,
+            fertiliser_type=body.fertiliser_type,
+            fert_unit=unit,
+            fertigation_log_id=record["id"],
             notes=body.notes,
         )
         db.log_audit(
-            user["username"],
+            user["real_username"],
             user["role"],
             "fertigate",
-            f"Zones {clean}, {body.fertiliser_type}, {body.target_kg} kg ({body.source})",
+            f"Zones {clean}, {body.fertiliser_type}, {total_fert} {unit} ({fert_per_zone} {unit}/zone, {body.source})",
         )
-        return {"ok": True, "record": record, "bridge": res}
+        return {"ok": True, "record": record, "run": run, "bridge": res}
 
     @app.post("/api/control/soil-spot-check")
     async def soil_spot_check(
@@ -298,7 +435,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "select_option",
             {"entity_id": "input_select.s2108_zone", "option": f"Zone {body.zone}"},
         )
-        # If user didn't supply manual overrides, snapshot live S2108 values from HA bridge.
         live_soil = bridge.snapshot_for_user(user).get("soil", {})
         rec = db.log_soil(
             zone=body.zone,
@@ -307,15 +443,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             temp_c=body.temp_c if body.temp_c is not None else live_soil.get("s2108_temp_c"),
             ec_ds_m=body.ec_ds_m if body.ec_ds_m is not None else live_soil.get("s2108_ec_ds_m"),
             pore_ec_ds_m=body.pore_ec_ds_m if body.pore_ec_ds_m is not None else live_soil.get("s2108_pore_ec_ds_m"),
-            logged_by=user["username"],
+            logged_by=user["real_username"],
         )
-        db.log_audit(user["username"], user["role"], "soil_spot_check", f"Tagged S2108 to Zone {body.zone}")
+        db.log_audit(user["real_username"], user["role"], "soil_spot_check", f"Tagged S2108 to Zone {body.zone}")
         return {"ok": True, "record": rec}
 
     @app.post("/api/control/clear-fault")
     async def clear_fault(user: dict[str, Any] = Depends(require_roles("admin"))) -> dict[str, Any]:
         res = await bridge.call_service("script", "irrigation_clear_fault", {})
-        db.log_audit(user["username"], user["role"], "clear_fault", "Cleared latched controller fault")
+        db.log_audit(user["real_username"], user["role"], "clear_fault", "Cleared latched controller fault")
         return {"ok": True, "bridge": res}
 
     @app.post("/api/control/kill-switch")
@@ -324,7 +460,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         svc = "turn_on" if body.allowed else "turn_off"
         res = await bridge.call_service("switch", svc, {"entity_id": "switch.pump"})
-        db.log_audit(user["username"], user["role"], "kill_switch", f"7.5 hp pump allowed={body.allowed}")
+        db.log_audit(user["real_username"], user["role"], "kill_switch", f"7.5 hp pump allowed={body.allowed}")
         return {"ok": True, "allowed": body.allowed, "bridge": res}
 
     @app.post("/api/control/schedule")
@@ -363,7 +499,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         {"entity_id": f"input_number.irrigation_z{z}_peak_litres", "value": float(val)},
                     )
                     changes.append(f"Z{z}={val:.0f}L")
-        db.log_audit(user["username"], user["role"], "update_schedule", ", ".join(changes))
+        db.log_audit(user["real_username"], user["role"], "update_schedule", ", ".join(changes))
         return {"ok": True, "changes": changes}
 
     @app.post("/api/control/safety")
@@ -384,8 +520,72 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if val is not None:
                 await bridge.call_service("number", "set_value", {"entity_id": eid, "value": val})
                 changes.append(f"{attr}={val}")
-        db.log_audit(user["username"], user["role"], "update_safety", ", ".join(changes))
+        db.log_audit(user["real_username"], user["role"], "update_safety", ", ".join(changes))
         return {"ok": True, "changes": changes}
+
+    # ---------- Zone Config, App Settings & Safe UI Preview ----------
+
+    @app.get("/api/zones/config")
+    def get_zones_config(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+        return {
+            "zones": db.get_zone_configs(user["allowed_zones"]),
+            "settings": db.get_settings() if user["role"] == "admin" else {},
+        }
+
+    @app.patch("/api/zones/config/{zone}")
+    def update_zone_config(
+        zone: int,
+        body: ZoneConfigUpdateReq,
+        user: dict[str, Any] = Depends(require_roles("admin")),
+    ) -> dict[str, Any]:
+        updated = db.update_zone_config(
+            zone,
+            label=body.label,
+            crop=body.crop,
+            soil_sensor_entity=body.soil_sensor_entity,
+            dry_pct=body.dry_pct,
+            wet_pct=body.wet_pct,
+        )
+        if not updated:
+            raise HTTPException(status_code=404, detail="Zone not found (must be 1-6)")
+        db.log_audit(
+            user["real_username"],
+            user["role"],
+            "update_zone_config",
+            f"Z{zone}: crop={updated['crop']}, sensor={updated['soil_sensor_entity'] or 'avg'}",
+        )
+        return {"zone": updated}
+
+    @app.patch("/api/settings/app")
+    def update_app_settings(
+        body: AppSettingsUpdateReq,
+        user: dict[str, Any] = Depends(require_roles("admin")),
+    ) -> dict[str, Any]:
+        changes: list[str] = []
+        if body.s2108_override_hours is not None:
+            db.set_setting("s2108_override_hours", str(body.s2108_override_hours))
+            changes.append(f"s2108_override_hours={body.s2108_override_hours}")
+        if body.weather_entity is not None:
+            db.set_setting("weather_entity", body.weather_entity.strip())
+            bridge._last_weather_poll_ts = 0.0
+            changes.append(f"weather_entity={body.weather_entity.strip() or 'auto'}")
+        if body.weather_preview is not None:
+            wp = body.weather_preview.strip().lower()
+            if wp not in VALID_SKY_SCENES:
+                raise HTTPException(status_code=400, detail=f"weather_preview must be one of {VALID_SKY_SCENES}")
+            db.set_setting("weather_preview", wp)
+            changes.append(f"weather_preview={wp or 'live'}")
+        db.log_audit(user["real_username"], user["role"], "update_app_settings", ", ".join(changes))
+        return {"ok": True, "settings": db.get_settings()}
+
+    @app.post("/api/preview/run")
+    def toggle_preview_run(
+        body: PreviewRunReq,
+        _: dict[str, Any] = Depends(require_real_admin),
+    ) -> dict[str, Any]:
+        """Safe visual-only UI preview of an active multi-zone fertigation cycle (never actuates relays)."""
+        run = bridge.set_preview_run(body.enabled)
+        return {"ok": True, "active": bool(run), "run": run}
 
     # ---------- Analytics (Overall Farm & Per Zone, Role/Zone-Scoped) ----------
 
@@ -421,10 +621,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         body: FertiliserCreateReq, user: dict[str, Any] = Depends(require_roles("admin"))
     ) -> dict[str, Any]:
         try:
-            item = db.add_fertiliser(body.name, body.description)
+            item = db.add_fertiliser(body.name, body.description, body.default_unit)
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="Fertiliser type already exists")
-        db.log_audit(user["username"], user["role"], "add_fertiliser", item["name"])
+        db.log_audit(user["real_username"], user["role"], "add_fertiliser", f"{item['name']} ({item['default_unit']})")
         return {"fertiliser": item}
 
     @app.patch("/api/fertilisers/{fert_id}")
@@ -433,10 +633,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         body: FertiliserUpdateReq,
         user: dict[str, Any] = Depends(require_roles("admin")),
     ) -> dict[str, Any]:
-        item = db.update_fertiliser(fert_id, name=body.name, description=body.description, active=body.active)
+        item = db.update_fertiliser(
+            fert_id,
+            name=body.name,
+            description=body.description,
+            default_unit=body.default_unit,
+            active=body.active,
+        )
         if not item:
             raise HTTPException(status_code=404, detail="Fertiliser type not found")
-        db.log_audit(user["username"], user["role"], "update_fertiliser", f"{item['name']} active={item['active']}")
+        db.log_audit(user["real_username"], user["role"], "update_fertiliser", f"{item['name']} active={item['active']}")
         return {"fertiliser": item}
 
     # ---------- User & Role Management (Admin Only) ----------
@@ -462,7 +668,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="Username already exists")
         db.log_audit(
-            admin["username"],
+            admin["real_username"],
             admin["role"],
             "create_user",
             f"Created {created['username']} ({created['role']}, zones={created['allowed_zones']})",
@@ -492,7 +698,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not updated:
             raise HTTPException(status_code=404, detail="User not found")
         db.log_audit(
-            admin["username"],
+            admin["real_username"],
             admin["role"],
             "update_user",
             f"Updated {updated['username']} (role={updated['role']}, active={updated['active']})",

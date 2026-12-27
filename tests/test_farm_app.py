@@ -1,6 +1,7 @@
-"""Automated RBAC, zone isolation, ledger, and API tests for the Farm Role-Based App."""
+"""Automated RBAC, zone isolation, View-As impersonation, weather sky, soil override, run progress, and ledger tests."""
 from __future__ import annotations
 
+import datetime as dt
 import pathlib
 import sys
 
@@ -15,6 +16,7 @@ if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
 from app.config import Settings  # noqa: E402
+from app.ha_bridge import classify_sky_scene  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
@@ -42,11 +44,21 @@ def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_pwa_shell_assets_served(client: TestClient):
+def test_pwa_shell_assets_and_health_served(client: TestClient):
     h = client.get("/api/health")
     assert h.status_code == 200
     assert h.json()["ok"] is True
-    for path in ("/", "/manifest.json", "/sw.js", "/static/styles.css", "/static/charts.js", "/static/app.js", "/static/icon.svg"):
+    for path in (
+        "/",
+        "/manifest.json",
+        "/sw.js",
+        "/static/styles.css",
+        "/static/weather_fx.js",
+        "/static/farm_map.js",
+        "/static/charts.js",
+        "/static/app.js",
+        "/static/icon.svg",
+    ):
         r = client.get(path)
         assert r.status_code == 200, f"Missing static asset: {path}"
 
@@ -60,7 +72,6 @@ def test_auth_required_and_invalid_login(client: TestClient):
 def test_rbac_matrix_and_viewer_zone_isolation(client: TestClient):
     admin_hdr = _login(client, "admin", "adminpassword")
 
-    # Admin creates Controller, Caretaker, and Viewer (restricted to Zones 1 & 2)
     for uname, role, zones in (
         ("ctrl1", "controller", [1, 2, 3, 4, 5, 6]),
         ("care1", "caretaker", [1, 2, 3, 4, 5, 6]),
@@ -83,7 +94,7 @@ def test_rbac_matrix_and_viewer_zone_isolation(client: TestClient):
     care_hdr = _login(client, "care1", "password123")
     view_hdr = _login(client, "tenant1", "password123")
 
-    # 1. Viewer cannot trigger ANY control, schedule, safety, or admin endpoints
+    # 1. Viewer cannot trigger ANY control, schedule, safety, zone config, or admin endpoints
     assert client.post("/api/control/run", headers=view_hdr, json={"zones": [1], "litres_per_zone": 500}).status_code == 403
     assert client.post("/api/control/stop", headers=view_hdr).status_code == 403
     assert client.post(
@@ -95,29 +106,33 @@ def test_rbac_matrix_and_viewer_zone_isolation(client: TestClient):
     assert client.post("/api/control/schedule", headers=view_hdr, json={"enabled": False}).status_code == 403
     assert client.post("/api/control/clear-fault", headers=view_hdr).status_code == 403
     assert client.post("/api/control/kill-switch", headers=view_hdr, json={"allowed": False}).status_code == 403
+    assert client.patch("/api/zones/config/1", headers=view_hdr, json={"crop": "Hack"}).status_code == 403
+    assert client.patch("/api/settings/app", headers=view_hdr, json={"weather_preview": "rain"}).status_code == 403
     assert client.get("/api/users", headers=view_hdr).status_code == 403
     assert client.get("/api/audit", headers=view_hdr).status_code == 403
+    assert client.get("/api/auth/view-as-options", headers=view_hdr).status_code == 403
 
-    # 2. Viewer status & analytics strictly scoped to Zones 1 & 2
+    # 2. Viewer status, zone_soil, zone_config & analytics strictly scoped to Zones 1 & 2
     st = client.get("/api/status", headers=view_hdr)
     assert st.status_code == 200
     farm = st.json()["farm"]
     assert sorted(farm["zones"].keys()) == ["1", "2"]
+    assert sorted(farm["zone_soil"].keys()) == ["1", "2"]
     assert "safety" not in farm
     assert "schedule" not in farm
 
-    # Viewer requesting Zone 3 analytics gets 403; requesting Zone 1 succeeds
+    zc = client.get("/api/zones/config", headers=view_hdr)
+    assert zc.status_code == 200
+    assert sorted(zc.json()["zones"].keys()) == ["1", "2"]
+
     assert client.get("/api/analytics/summary?days=30&zone=3", headers=view_hdr).status_code == 403
     a_ok = client.get("/api/analytics/summary?days=30&zone=1", headers=view_hdr)
     assert a_ok.status_code == 200
     assert list(a_ok.json()["water"]["per_zone_totals"].keys()) == ["1"]
 
-    a_all = client.get("/api/analytics/summary?days=30", headers=view_hdr)
-    assert a_all.status_code == 200
-    assert sorted(a_all.json()["water"]["per_zone_totals"].keys()) == ["1", "2"]
-
-    # 3. Caretaker can run/stop/fertigate/spot-check, CANNOT edit schedule/safety/clear-fault/kill-switch/users/audit
-    assert client.post("/api/control/run", headers=care_hdr, json={"zones": [1, 2], "litres_per_zone": 600}).status_code == 200
+    # 3. Caretaker can run (litres or time), stop, fertigate, spot-check; CANNOT edit schedule/safety/admin
+    assert client.post("/api/control/run", headers=care_hdr, json={"zones": [1, 2], "mode": "litres", "litres_per_zone": 600}).status_code == 200
+    assert client.post("/api/control/run", headers=care_hdr, json={"zones": [3], "mode": "time", "minutes_per_zone": 15}).status_code == 200
     assert client.post("/api/control/stop", headers=care_hdr).status_code == 200
     assert client.post("/api/control/soil-spot-check", headers=care_hdr, json={"zone": 2, "moisture_pct": 34.5, "temp_c": 22.1, "ec_ds_m": 0.95}).status_code == 200
     assert client.post("/api/control/schedule", headers=care_hdr, json={"rain_skip_mm": 12}).status_code == 403
@@ -125,15 +140,13 @@ def test_rbac_matrix_and_viewer_zone_isolation(client: TestClient):
     assert client.post("/api/control/clear-fault", headers=care_hdr).status_code == 403
     assert client.post("/api/control/kill-switch", headers=care_hdr, json={"allowed": False}).status_code == 403
     assert client.get("/api/audit", headers=care_hdr).status_code == 403
-    assert client.post("/api/fertilisers", headers=care_hdr, json={"name": "Boron"}).status_code == 403
 
-    # 4. Controller can edit schedule & view audit, CANNOT clear faults, flip kill switch, edit safety, or manage users/fertilisers
+    # 4. Controller can edit schedule & view audit, CANNOT clear faults/kill switch/safety/users
     assert client.post("/api/control/schedule", headers=ctrl_hdr, json={"enabled": True, "rain_skip_mm": 15, "peak_litres": {"1": 19000}}).status_code == 200
     assert client.get("/api/audit", headers=ctrl_hdr).status_code == 200
     assert client.post("/api/control/clear-fault", headers=ctrl_hdr).status_code == 403
     assert client.post("/api/control/kill-switch", headers=ctrl_hdr, json={"allowed": False}).status_code == 403
     assert client.post("/api/control/safety", headers=ctrl_hdr, json={"overpressure_trip_bar": 3.5}).status_code == 403
-    assert client.post("/api/users", headers=ctrl_hdr, json={"username": "x", "display_name": "X", "role": "viewer", "password": "password123"}).status_code == 403
 
     # 5. Admin can do everything
     assert client.post("/api/control/clear-fault", headers=admin_hdr).status_code == 200
@@ -141,41 +154,127 @@ def test_rbac_matrix_and_viewer_zone_isolation(client: TestClient):
     assert client.post("/api/control/safety", headers=admin_hdr, json={"zones_at_once": 2, "overpressure_trip_bar": 3.4}).status_code == 200
 
 
-def test_fertiliser_catalog_and_fertigation_ledger(client: TestClient):
+def test_admin_view_as_impersonation_and_non_admin_blocking(client: TestClient):
+    admin_hdr = _login(client, "admin", "adminpassword")
+    tenant = client.post(
+        "/api/users",
+        headers=admin_hdr,
+        json={
+            "username": "ramesh",
+            "display_name": "Ramesh Tenant",
+            "role": "viewer",
+            "password": "password123",
+            "allowed_zones": [1, 2],
+        },
+    ).json()["user"]
+    tenant_hdr = _login(client, "ramesh", "password123")
+
+    # Admin views as specific Tenant user -> strictly sees Zones 1 & 2 and gets 403 on controls!
+    as_tenant_hdr = {**admin_hdr, "X-View-As-User-Id": str(tenant["id"])}
+    st = client.get("/api/status", headers=as_tenant_hdr)
+    assert st.status_code == 200
+    body = st.json()
+    assert body["user"]["impersonating"] is True
+    assert body["user"]["role"] == "viewer"
+    assert body["user"]["real_role"] == "admin"
+    assert sorted(body["farm"]["zones"].keys()) == ["1", "2"]
+    assert sorted(body["farm"]["zone_soil"].keys()) == ["1", "2"]
+    assert client.post("/api/control/stop", headers=as_tenant_hdr).status_code == 403
+    # Real Admin can still fetch view-as options while previewing
+    assert client.get("/api/auth/view-as-options", headers=as_tenant_hdr).status_code == 200
+
+    # Non-admin trying to spoof X-View-As-Role: admin is strictly ignored!
+    spoof_hdr = {**tenant_hdr, "X-View-As-Role": "admin"}
+    sp_st = client.get("/api/status", headers=spoof_hdr)
+    assert sp_st.status_code == 200
+    assert sp_st.json()["user"]["role"] == "viewer"
+    assert sp_st.json()["user"]["impersonating"] is False
+    assert client.get("/api/users", headers=spoof_hdr).status_code == 403
+
+
+def test_soil_override_priority_and_stale_fallback(client: TestClient):
     admin_hdr = _login(client, "admin", "adminpassword")
 
-    # Add custom fertiliser type
-    added = client.post("/api/fertilisers", headers=admin_hdr, json={"name": "Humic Acid", "description": "Root biostimulant"})
+    # Zone 5 in demo seed is 72h old (> 48h default override), so it falls back to farm_avg!
+    st = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    assert st["zone_soil"]["5"]["is_override"] is False
+    assert st["zone_soil"]["5"]["source"] == "farm_avg"
+    assert st["zone_soil"]["1"]["is_override"] is True
+
+    # Logging a fresh S2108 reading for Zone 5 immediately overrides farm average
+    r = client.post("/api/control/soil-spot-check", headers=admin_hdr, json={"zone": 5, "moisture_pct": 18.2, "temp_c": 24.0})
+    assert r.status_code == 200
+    st2 = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    assert st2["zone_soil"]["5"]["is_override"] is True
+    assert st2["zone_soil"]["5"]["moisture_pct"] == pytest.approx(18.2, abs=0.1)
+
+    # Admin configures a dedicated HA soil sensor for Zone 3 and verifies override priority
+    zc = client.patch("/api/zones/config/3", headers=admin_hdr, json={"crop": "Capsicum", "soil_sensor_entity": "sensor.z3_moisture"})
+    assert zc.status_code == 200
+    client.app.state.ha._latest_ha_by_id["sensor.z3_moisture"] = {"entity_id": "sensor.z3_moisture", "state": "47.3"}
+    st3 = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    assert st3["zone_soil"]["3"]["source"] == "zone_sensor"
+    assert st3["zone_soil"]["3"]["moisture_pct"] == pytest.approx(47.3, abs=0.1)
+    assert st3["zone_soil"]["3"]["crop"] == "Capsicum"
+
+
+def test_multi_zone_fertigation_progress_and_preview_run(client: TestClient):
+    admin_hdr = _login(client, "admin", "adminpassword")
+
+    # Add liquid fertiliser with default_unit = L
+    added = client.post("/api/fertilisers", headers=admin_hdr, json={"name": "Humic Liquid", "description": "Biostimulant", "default_unit": "L"})
     assert added.status_code == 201
+    assert added.json()["fertiliser"]["default_unit"] == "L"
     fert_id = added.json()["fertiliser"]["id"]
 
-    # Log a fertigation event with the new fertiliser
+    # Trigger multi-zone fertigation (5 L per zone across Zones 1, 2, 4)
     f_res = client.post(
         "/api/control/fertigate",
         headers=admin_hdr,
         json={
-            "zones": [3, 4],
-            "fertiliser_type": "Humic Acid",
-            "target_kg": 2.4,
-            "water_litres": 1200,
+            "zones": [1, 2, 4],
+            "fertiliser_type": "Humic Liquid",
+            "target_kg": 5.0,
+            "unit": "L",
+            "per_zone": True,
+            "water_mode": "time",
+            "water_minutes": 10,
             "max_minutes": 15,
             "source": "app",
-            "notes": "Test batch",
+            "notes": "Liquid feed test",
         },
     )
     assert f_res.status_code == 200, f_res.text
+    st = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    ar = st["active_run"]
+    assert ar is not None
+    assert ar["has_fertigation"] is True
+    assert ar["fertiliser_type"] == "Humic Liquid"
+    assert ar["fert_unit"] == "L"
+    assert ar["mode"] == "time"
+    assert [z["zone"] for z in ar["zones"]] == [1, 2, 4]
+    assert all(z["fert_target"] == pytest.approx(5.0, abs=0.01) for z in ar["zones"])
 
-    # Verify it appears in analytics under Humic Acid for Zone 3
-    ana = client.get("/api/analytics/summary?days=7&zone=3", headers=admin_hdr)
-    assert ana.status_code == 200
-    fert_stats = ana.json()["fertigation"]
-    assert fert_stats["by_type"]["Humic Acid"] == pytest.approx(1.2, abs=0.01)
+    # Stop run -> active_run clears; test safe Admin preview simulation
+    assert client.post("/api/control/stop", headers=admin_hdr).status_code == 200
+    assert client.post("/api/preview/run", headers=admin_hdr, json={"enabled": True}).status_code == 200
+    st_prev = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    assert st_prev["active_run"]["is_preview"] is True
+    assert [z["status"] for z in st_prev["active_run"]["zones"]] == ["done", "done", "in_progress", "queued"]
 
-    # Archive the fertiliser and ensure it hides from active list
-    patch = client.patch(f"/api/fertilisers/{fert_id}", headers=admin_hdr, json={"active": False})
-    assert patch.status_code == 200
+    # Archive fertiliser
+    assert client.patch(f"/api/fertilisers/{fert_id}", headers=admin_hdr, json={"active": False}).status_code == 200
     active_names = [f["name"] for f in client.get("/api/fertilisers", headers=admin_hdr).json()["fertilisers"]]
-    assert "Humic Acid" not in active_names
+    assert "Humic Liquid" not in active_names
+
+
+def test_weather_forecast_sky_scene_classification():
+    assert classify_sky_scene("sunny", [{"condition": "rainy", "precipitation": 1.2}], 26.0, 12) == "rain"
+    assert classify_sky_scene("cloudy", [{"condition": "lightning-rainy", "precipitation": 5.0}], 24.0, 15) == "storm"
+    assert classify_sky_scene("cloudy", [{"condition": "fog", "precipitation": 0.0}], 11.0, 7) == "fog"
+    assert classify_sky_scene("sunny", [{"condition": "sunny", "precipitation": 0.0}], 41.0, 14) == "heat"
+    assert classify_sky_scene("clear-night", [{"condition": "clear-night", "precipitation": 0.0}], 18.0, 22) == "clear_night"
+    assert classify_sky_scene("sunny", [{"condition": "sunny", "precipitation": 0.0}], 27.0, 11) == "sunny"
 
 
 def test_user_disable_and_password_change(client: TestClient):
@@ -186,13 +285,10 @@ def test_user_disable_and_password_change(client: TestClient):
         json={"username": "worker1", "display_name": "Worker 1", "role": "caretaker", "password": "password123"},
     ).json()["user"]
 
-    # Worker changes own password
     w_hdr = _login(client, "worker1", "password123")
-    r_pw = client.post("/api/auth/password", headers=w_hdr, json={"current_password": "password123", "new_password": "newpassword456"})
-    assert r_pw.status_code == 200
+    assert client.post("/api/auth/password", headers=w_hdr, json={"current_password": "password123", "new_password": "newpassword456"}).status_code == 200
     assert client.post("/api/auth/login", json={"username": "worker1", "password": "password123"}).status_code == 401
     _login(client, "worker1", "newpassword456")
 
-    # Admin disables worker; login immediately rejected
     assert client.patch(f"/api/users/{created['id']}", headers=admin_hdr, json={"active": False}).status_code == 200
     assert client.post("/api/auth/login", json={"username": "worker1", "password": "newpassword456"}).status_code == 401

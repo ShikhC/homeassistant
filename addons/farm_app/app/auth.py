@@ -1,4 +1,4 @@
-"""Password hashing, signed session cookies, and FastAPI role-based access control."""
+"""Password hashing, signed session cookies, RBAC, and Admin 'View As' role impersonation."""
 from __future__ import annotations
 
 import base64
@@ -10,6 +10,8 @@ import time
 from typing import Any, Callable
 
 from fastapi import Cookie, Depends, HTTPException, Request, status
+
+from .db import ALL_ZONES, ROLES
 
 COOKIE_NAME = "farm_session"
 SESSION_TTL_S = 14 * 24 * 3600  # 14 days for phone PWA convenience
@@ -55,7 +57,7 @@ def decode_session_token(token: str, secret_key: str) -> int | None:
         return None
 
 
-def get_current_user(
+def _authenticate_real_user(
     request: Request,
     farm_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
 ) -> dict[str, Any]:
@@ -77,7 +79,63 @@ def get_current_user(
     if not user or not user["active"]:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account disabled")
     user.pop("password_hash", None)
+    user["real_role"] = user["role"]
+    user["real_username"] = user["username"]
+    user["impersonating"] = False
+    user["impersonated_label"] = ""
+    user["impersonated_user_id"] = None
     return user
+
+
+def get_current_user(
+    request: Request,
+    real_user: dict[str, Any] = Depends(_authenticate_real_user),
+) -> dict[str, Any]:
+    """Return effective user; ONLY a real admin may assume another role/user via X-View-As-* headers."""
+    user = dict(real_user)
+    if real_user["real_role"] != "admin":
+        # Strictly ignore any View-As headers from non-admin accounts.
+        return user
+
+    view_uid_raw = request.headers.get("X-View-As-User-Id", "").strip()
+    view_role = request.headers.get("X-View-As-Role", "").strip().lower()
+    view_zones_raw = request.headers.get("X-View-As-Zones", "").strip()
+
+    if view_uid_raw.isdigit():
+        target = request.app.state.db.get_user_by_id(int(view_uid_raw))
+        if target:
+            user["role"] = target["role"]
+            user["allowed_zones"] = list(target["allowed_zones"])
+            user["impersonating"] = True
+            user["impersonated_user_id"] = target["id"]
+            user["impersonated_label"] = f"{target['display_name']} ({target['role']})"
+            return user
+
+    if view_role in ROLES and view_role != "admin":
+        user["role"] = view_role
+        if view_role == "viewer":
+            if view_zones_raw:
+                parsed = sorted({int(p) for p in view_zones_raw.split(",") if p.strip().isdigit() and 1 <= int(p.strip()) <= 6})
+                user["allowed_zones"] = parsed or [1, 2]
+            else:
+                user["allowed_zones"] = [1, 2]
+        else:
+            user["allowed_zones"] = list(ALL_ZONES)
+        user["impersonating"] = True
+        user["impersonated_label"] = f"{view_role.title()} preview"
+        return user
+
+    return user
+
+
+def require_real_admin(real_user: dict[str, Any] = Depends(_authenticate_real_user)) -> dict[str, Any]:
+    """Used strictly for fetching the Admin 'View As' switcher options even while previewing."""
+    if real_user["real_role"] != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required",
+        )
+    return real_user
 
 
 def require_roles(*allowed_roles: str) -> Callable[..., dict[str, Any]]:

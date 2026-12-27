@@ -4,12 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f5132" />
-  <title>Farm Control — Irrigation & Fertigation</title>
+  <title>Farm Control — Living Irrigation &amp; Fertigation</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <!-- Dynamic 3-6h Forecast Atmospheric Sky Backdrop -->
+  <canvas id="weather-canvas" aria-hidden="true"></canvas>
 
   <!-- Login View -->
   <section id="login-view" class="login-wrap">
@@ -35,7 +37,7 @@
         </button>
       </form>
       <p class="muted" style="margin-top:14px;font-size:0.78rem;">
-        Tip: On your phone browser, tap <strong>Add to Home Screen</strong> to install this as a standalone Farm App.
+        Sign in with your role credentials (Admin, Controller, Caretaker, or Tenant/Viewer).
       </p>
     </div>
   </section>
@@ -52,7 +54,7 @@
       </div>
 
       <nav class="desktop-nav" id="desktop-nav">
-        <button data-tab="now" class="active">Now</button>
+        <button data-tab="now" class="active">Farm</button>
         <button data-tab="control" data-roles="admin,controller,caretaker">Control</button>
         <button data-tab="charts">Charts</button>
         <button data-tab="settings" data-roles="admin,controller">Settings</button>
@@ -60,99 +62,122 @@
       </nav>
 
       <div class="header-right">
+        <select id="view-as-select" class="view-as-select hidden" title="Assume another role view"></select>
         <span id="mode-badge" class="mode-badge">DEMO</span>
         <span id="role-pill" class="role-pill">USER</span>
       </div>
     </header>
 
+    <!-- Admin Role Impersonation Indicator Bar -->
+    <div id="impersonate-banner" class="impersonate-banner hidden">
+      <span id="impersonate-text">Previewing role</span>
+      <button id="btn-exit-view-as" type="button" class="btn btn-accent btn-sm">Back to Admin</button>
+    </div>
+
     <main class="main-content">
 
-      <!-- TAB 1: NOW (Live Dashboard) -->
+      <!-- TAB 1: NARRATIVE FARM HOME -->
       <section id="tab-now" class="tab-panel">
-        <div id="fault-banner" class="fault-banner hidden">
-          <div>
-            <strong>FAULT LATCHED:</strong> <span id="fault-text"></span>
+
+        <!-- Compact Expandable Weather + 3-6h Forecast Strip -->
+        <div id="weather-strip" class="weather-strip" role="button" tabindex="0">
+          <div class="weather-strip-top">
+            <div class="weather-summary-left">
+              <span id="wx-ico" class="weather-ico">⛅</span>
+              <div>
+                <div>
+                  <span id="wx-temp" class="weather-temp">--°C</span>
+                  <span class="weather-meta" style="margin-left:6px">RH <strong id="wx-hum">--%</strong> · Wind <span id="wx-wind">--</span> km/h</span>
+                </div>
+                <div id="wx-story" class="weather-meta">Loading forecast...</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span id="wx-rain-pill" class="status-pill info hidden"></span>
+              <span id="wx-skip-pill" class="status-pill warn hidden">Rain Skip Active</span>
+              <span class="muted" id="wx-chevron" style="font-size:0.75rem">Forecast ▾</span>
+            </div>
           </div>
+
+          <div id="weather-expand" class="weather-expand hidden">
+            <div class="muted" style="font-size:0.72rem;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">Next 6 Hours (drives sky backdrop)</div>
+            <div id="wx-hourly-row" class="forecast-row"></div>
+            <div class="muted" style="font-size:0.72rem;margin:10px 0 6px;text-transform:uppercase;letter-spacing:0.05em">Daily Outlook</div>
+            <div id="wx-daily-row" class="forecast-row"></div>
+          </div>
+        </div>
+
+        <!-- Fault Banner -->
+        <div id="fault-banner" class="fault-banner hidden">
+          <div><strong>FAULT LATCHED:</strong> <span id="fault-text"></span></div>
           <button id="btn-clear-fault-top" class="btn btn-danger btn-sm hidden">Clear Fault</button>
         </div>
 
-        <div id="stop-bar" class="stop-bar hidden">
-          <button id="btn-stop-all" class="btn btn-stop-big">STOP ALL IRRIGATION &amp; PUMP</button>
+        <!-- Narrative Story Hero (Idle summary OR Active Water/Fertigation Mission) -->
+        <div id="story-hero" class="story-hero">
+          <div class="story-eyebrow">
+            <span id="story-eyebrow-text">FARM STATUS</span>
+            <span id="story-preview-actions" class="hidden">
+              <button id="btn-end-preview-run" type="button" class="btn btn-accent btn-sm">End Preview</button>
+            </span>
+          </div>
+          <div id="story-headline" class="story-headline">Loading farm status...</div>
+          <div id="story-sub" class="story-sub"></div>
+
+          <!-- Per-zone live water/fertigation breakdown (shown when running or previewing) -->
+          <div id="run-zone-list" class="run-zone-list hidden"></div>
+
+          <!-- Prominent STOP ALL button (Caretaker / Controller / Admin when active) -->
+          <button id="btn-stop-all" type="button" class="btn btn-stop-big hidden">
+            STOP ALL IRRIGATION &amp; PUMP
+          </button>
         </div>
 
-        <div id="state-banner" class="state-banner">
-          <div>
-            <div class="state-label">Controller State</div>
-            <div id="live-state" class="state-value">--</div>
-            <div id="live-last-event" class="state-sub">--</div>
-          </div>
-          <div style="text-align:right">
-            <div class="state-label">Water Today</div>
-            <div class="state-value" style="font-size:1.25rem"><span id="live-water-today">0</span> m³</div>
-            <div class="state-sub">Target <span id="live-daily-target">0</span> L</div>
-          </div>
-        </div>
-
+        <!-- Living Surveyed Farm Map -->
         <div class="card">
-          <h2>Live Hydraulics &amp; Tank</h2>
+          <h2>
+            <span>Farm Map</span>
+            <span id="map-subtitle" class="muted" style="font-weight:500">Tap any zone for details</span>
+          </h2>
+          <div id="farm-map-container" class="farm-map-wrap"></div>
+          <div class="map-legend">
+            <div class="humidity-scale">
+              <span>Dry</span>
+              <div class="scale-bar"></div>
+              <span>Wet</span>
+            </div>
+            <div>
+              <span><strong>●</strong> Zone sensor/S2108</span> ·
+              <span><strong>~</strong> Farm avg</span> ·
+              <span style="color:#38bdf8"><strong>≈</strong> Active water fill</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Role-Layered Contextual Strip: Schedule Story (Controller & Admin) -->
+        <div id="card-schedule-story" class="card hidden">
+          <h2>Daily Schedule &amp; Automation</h2>
+          <div id="schedule-story-text" class="story-sub"></div>
+        </div>
+
+        <!-- Role-Layered Contextual Strip: Pump Room Hydraulics (Admin Only) -->
+        <div id="card-admin-hydraulics" class="card hidden">
+          <h2>Pump Room Hydraulics <span class="muted" style="font-weight:500">Tap PUMP ROOM on map for controls</span></h2>
           <div class="grid-3">
             <div class="metric-box">
-              <div class="metric-label">P1 Before Filter</div>
-              <div class="metric-val"><span id="m-p1">--</span><span class="metric-unit">bar</span></div>
+              <div class="metric-label">P1 / P2 Pressure</div>
+              <div class="metric-val"><span id="m-p1">--</span> / <span id="m-p2">--</span><span class="metric-unit">bar</span></div>
             </div>
             <div class="metric-box">
-              <div class="metric-label">P2 After Filter</div>
-              <div class="metric-val"><span id="m-p2">--</span><span class="metric-unit">bar</span></div>
+              <div class="metric-label">Filter ΔP · Flow</div>
+              <div class="metric-val"><span id="m-dp">--</span><span class="metric-unit">bar</span> · <span id="m-flow">--</span><span class="metric-unit">m³/h</span></div>
             </div>
             <div class="metric-box">
-              <div class="metric-label">Filter ΔP</div>
-              <div class="metric-val"><span id="m-dp">--</span><span class="metric-unit">bar</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">Water Flow</div>
-              <div class="metric-val"><span id="m-flow">--</span><span class="metric-unit">m³/h</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">Fert Tank Weight</div>
-              <div class="metric-val"><span id="m-tank">--</span><span class="metric-unit">kg</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">Fert Valve</div>
-              <div class="metric-val" id="m-fert-valve">CLOSED</div>
+              <div class="metric-label">Fert Tank · Today</div>
+              <div class="metric-val"><span id="m-tank">--</span><span class="metric-unit">kg</span> · <span id="live-water-today">0</span><span class="metric-unit">m³</span></div>
             </div>
           </div>
           <div class="pill-row" id="hw-pills"></div>
-        </div>
-
-        <div class="card">
-          <h2>Zones <span id="zones-scope-note" class="muted"></span></h2>
-          <div id="zones-grid" class="grid-6"></div>
-        </div>
-
-        <div class="card">
-          <h2>Live Soil Readings</h2>
-          <div class="grid-3">
-            <div class="metric-box">
-              <div class="metric-label">MS01 Moisture</div>
-              <div class="metric-val"><span id="soil-ms01">--</span><span class="metric-unit">%</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">S2108 Moisture (<span id="soil-s2108-zone">Z1</span>)</div>
-              <div class="metric-val"><span id="soil-s2108-m">--</span><span class="metric-unit">%</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">S2108 Temp</div>
-              <div class="metric-val"><span id="soil-s2108-t">--</span><span class="metric-unit">°C</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">S2108 Soil EC</div>
-              <div class="metric-val"><span id="soil-s2108-ec">--</span><span class="metric-unit">dS/m</span></div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-label">S2108 Pore EC</div>
-              <div class="metric-val"><span id="soil-s2108-pec">--</span><span class="metric-unit">dS/m</span></div>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -163,14 +188,32 @@
           <label class="field-label">Select Zone(s)</label>
           <div id="run-zone-chips" class="chip-group"></div>
 
-          <label class="field-label">Litres per Zone</label>
-          <div class="chip-group" id="run-litre-presets">
-            <button type="button" class="chip" data-litres="500">500 L</button>
-            <button type="button" class="chip selected-green" data-litres="1000">1,000 L</button>
-            <button type="button" class="chip" data-litres="2000">2,000 L</button>
-            <button type="button" class="chip" data-litres="5000">5,000 L</button>
+          <label class="field-label">Target Mode</label>
+          <div class="seg-group" id="run-mode-seg">
+            <button type="button" class="seg-btn active" data-mode="litres">By Litres (L)</button>
+            <button type="button" class="seg-btn" data-mode="time">By Time (min)</button>
           </div>
-          <input id="run-litres-input" type="number" min="10" max="50000" step="50" value="1000" />
+
+          <div id="run-litres-panel">
+            <div class="chip-group" id="run-litre-presets">
+              <button type="button" class="chip" data-litres="500">500 L</button>
+              <button type="button" class="chip selected-green" data-litres="1000">1,000 L</button>
+              <button type="button" class="chip" data-litres="2000">2,000 L</button>
+              <button type="button" class="chip" data-litres="5000">5,000 L</button>
+            </div>
+            <input id="run-litres-input" type="number" min="10" max="50000" step="50" value="1000" />
+          </div>
+
+          <div id="run-time-panel" class="hidden">
+            <div class="chip-group" id="run-time-presets">
+              <button type="button" class="chip" data-min="5">5 min</button>
+              <button type="button" class="chip selected-green" data-min="15">15 min</button>
+              <button type="button" class="chip" data-min="30">30 min</button>
+              <button type="button" class="chip" data-min="60">60 min</button>
+            </div>
+            <input id="run-minutes-input" type="number" min="1" max="360" step="1" value="15" />
+            <div class="muted" style="margin-top:4px;font-size:0.76rem">Converts to expected volume using each zone's flow rate &amp; enforces a live auto-stop timer.</div>
+          </div>
 
           <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
             <button id="btn-start-run" type="button" class="btn btn-primary">Start Irrigation</button>
@@ -179,7 +222,7 @@
         </div>
 
         <div class="card">
-          <h2>Fertigate Zones (Logged to Ledger)</h2>
+          <h2>Fertigate Zones (Tracked Per Zone)</h2>
           <label class="field-label">Select Zone(s)</label>
           <div id="fert-zone-chips" class="chip-group"></div>
 
@@ -189,15 +232,43 @@
               <select id="fert-type-select"></select>
             </div>
             <div>
-              <label class="field-label" for="fert-kg-input">Target Dose (kg)</label>
-              <input id="fert-kg-input" type="number" min="0.1" max="100" step="0.1" value="2.5" />
+              <label class="field-label" for="fert-unit-select">Dose Unit</label>
+              <select id="fert-unit-select">
+                <option value="kg">kg (weight)</option>
+                <option value="L">L (liquid litres)</option>
+              </select>
             </div>
             <div>
+              <label class="field-label" for="fert-kg-input">Dose Amount</label>
+              <input id="fert-kg-input" type="number" min="0.1" max="500" step="0.1" value="5.0" />
+            </div>
+            <div>
+              <label class="field-label" for="fert-scope-select">Apply Dose As</label>
+              <select id="fert-scope-select">
+                <option value="per_zone">Per Selected Zone</option>
+                <option value="total">Split Total Across Zones</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:4px">
+            <div>
+              <label class="field-label" for="fert-water-mode">Carrier Water Mode</label>
+              <select id="fert-water-mode">
+                <option value="litres">Water by Litres (L/zone)</option>
+                <option value="time">Water by Time (min/zone)</option>
+              </select>
+            </div>
+            <div id="fert-water-litres-wrap">
               <label class="field-label" for="fert-water-input">Carrier Water / Zone (L)</label>
-              <input id="fert-water-input" type="number" min="0" max="50000" step="100" value="1000" />
+              <input id="fert-water-input" type="number" min="0" max="50000" step="100" value="2000" />
+            </div>
+            <div id="fert-water-min-wrap" class="hidden">
+              <label class="field-label" for="fert-water-min-input">Carrier Time / Zone (min)</label>
+              <input id="fert-water-min-input" type="number" min="1" max="360" step="1" value="15" />
             </div>
             <div>
-              <label class="field-label" for="fert-maxmin-input">Max Time Cap (min)</label>
+              <label class="field-label" for="fert-maxmin-input">Max Dose Cap (min)</label>
               <input id="fert-maxmin-input" type="number" min="1" max="120" step="1" value="20" />
             </div>
           </div>
@@ -206,14 +277,14 @@
           <input id="fert-notes-input" type="text" maxlength="300" placeholder="e.g. Morning bloom feed, tank refilled" />
 
           <button id="btn-start-fert" type="button" class="btn btn-accent" style="margin-top:12px">
-            Start &amp; Log Fertigation
+            Start &amp; Track Fertigation
           </button>
         </div>
 
         <div class="card">
           <h2>S2108 Soil Spot-Check Tagging</h2>
           <p class="muted" style="margin-top:0">
-            Move the portable S2108 probe to a zone, select the zone below, and tap Log Reading. Leave value fields blank to capture the live S2108 reading automatically.
+            Fresh S2108 readings override the farm average on the Farm Map for that zone (default 48 h). Leave value boxes blank to capture the live S2108 reading automatically.
           </p>
           <div class="form-row">
             <div>
@@ -252,11 +323,11 @@
           <h2>Analytics Filter</h2>
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
             <div>
-              <div class="muted" style="font-size:0.74rem;margin-bottom:4px">SCOPE</div>
+              <div class="muted" style="font-size:0.72rem;margin-bottom:4px">SCOPE</div>
               <div id="chart-scope-chips" class="chip-group" style="margin:0"></div>
             </div>
             <div>
-              <div class="muted" style="font-size:0.74rem;margin-bottom:4px">PERIOD</div>
+              <div class="muted" style="font-size:0.72rem;margin-bottom:4px">PERIOD</div>
               <div id="chart-days-chips" class="chip-group" style="margin:0">
                 <button type="button" class="chip" data-days="7">7d</button>
                 <button type="button" class="chip selected-green" data-days="30">30d</button>
@@ -272,7 +343,7 @@
             </div>
             <div class="metric-box">
               <div class="metric-label">Total Fertiliser Used</div>
-              <div class="metric-val"><span id="kpi-fert">0</span><span class="metric-unit">kg</span></div>
+              <div class="metric-val"><span id="kpi-fert">0</span><span class="metric-unit">kg/L</span></div>
             </div>
             <div class="metric-box">
               <div class="metric-label">Fertigation Runs</div>
@@ -288,7 +359,7 @@
         </div>
 
         <div class="card">
-          <h2>Fertigation by Type (kg)</h2>
+          <h2>Fertigation by Type</h2>
           <div id="chart-fert" class="chart-box"></div>
           <div id="fert-type-breakdown" class="bar-breakdown"></div>
         </div>
@@ -347,8 +418,66 @@
         </div>
       </section>
 
-      <!-- TAB 4: SETTINGS & ADMIN (Admin + Controller subset) -->
+      <!-- TAB 4: SETTINGS & ADMIN -->
       <section id="tab-settings" class="tab-panel hidden">
+        <!-- Admin-only: Safe Visual Story & Weather Preview -->
+        <div id="sec-admin-preview" class="card hidden">
+          <h2>Story UI &amp; Weather Sky Preview (Safe — No Relays)</h2>
+          <p class="muted" style="margin-top:0">
+            Test the animated weather sky and active multi-zone water/fertigation map animations safely without switching any pump or valve.
+          </p>
+          <div class="form-row">
+            <div>
+              <label class="field-label" for="set-weather-preview">Sky Background Mode</label>
+              <select id="set-weather-preview">
+                <option value="">Live 3–6 h Forecast (Auto)</option>
+                <option value="rain">Preview: Rain (Falling Rain)</option>
+                <option value="storm">Preview: Thunderstorm</option>
+                <option value="sunny">Preview: Sunny Day</option>
+                <option value="partlycloudy">Preview: Partly Cloudy</option>
+                <option value="cloudy">Preview: Overcast Clouds</option>
+                <option value="fog">Preview: Winter Fog / Mist</option>
+                <option value="heat">Preview: Heatwave (&gt;38°C)</option>
+                <option value="clear_night">Preview: Clear Starry Night</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="set-s2108-hours">S2108 Override Freshness (hours)</label>
+              <input id="set-s2108-hours" type="number" min="1" max="720" value="48" />
+            </div>
+            <div>
+              <label class="field-label" for="set-weather-entity">HA Weather Entity (blank = auto)</label>
+              <input id="set-weather-entity" type="text" placeholder="e.g. weather.home" />
+            </div>
+          </div>
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-save-app-settings" type="button" class="btn btn-primary btn-sm">Save Sky &amp; Sensor Settings</button>
+            <button id="btn-preview-fert-run" type="button" class="btn btn-accent btn-sm">Simulate Active Fertigation Cycle on Map</button>
+            <button id="btn-stop-preview-run" type="button" class="btn btn-ghost btn-sm">Stop Simulation</button>
+          </div>
+        </div>
+
+        <!-- Admin-only: Zones & Dedicated Soil Sensor Mapping -->
+        <div id="sec-zone-sensors" class="card hidden">
+          <h2>Zones &amp; Dedicated Soil Sensors (Admin)</h2>
+          <p class="muted" style="margin-top:0">
+            Map an optional dedicated HA soil moisture entity per zone to override the farm average. Leave blank to use fresh S2108 readings or farm average.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th>Crop Label</th>
+                  <th>Dedicated HA Soil Sensor Entity</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="zone-config-body"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Admin-only: Pump Kill Switch & Faults -->
         <div id="sec-admin-hw" class="card hidden">
           <h2>7.5 hp Pump Kill Switch &amp; Fault Control (Admin)</h2>
@@ -425,6 +554,13 @@
               <input id="new-fert-name" type="text" placeholder="e.g. Humic Acid or Boron 20%" />
             </div>
             <div>
+              <label class="field-label" for="new-fert-unit">Default Unit</label>
+              <select id="new-fert-unit">
+                <option value="kg">kg</option>
+                <option value="L">L (liquid)</option>
+              </select>
+            </div>
+            <div>
               <label class="field-label" for="new-fert-desc">Description</label>
               <input id="new-fert-desc" type="text" placeholder="Short crop purpose" />
             </div>
@@ -437,6 +573,7 @@
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Unit</th>
                   <th>Description</th>
                   <th>Status</th>
                   <th>Action</th>
@@ -458,7 +595,7 @@
               </div>
               <div>
                 <label class="field-label" for="nu-display">Display Name</label>
-                <input id="nu-display" type="text" required placeholder="e.g. Ramesh (Caretaker)" />
+                <input id="nu-display" type="text" required placeholder="e.g. Ramesh (Tenant)" />
               </div>
               <div>
                 <label class="field-label" for="nu-role">Role</label>
@@ -475,7 +612,7 @@
               </div>
             </div>
             <div id="nu-zones-wrap" class="hidden">
-              <label class="field-label">Allowed Zones (for Viewer role)</label>
+              <label class="field-label">Allowed Zones (for Viewer/Tenant role)</label>
               <div id="nu-zone-chips" class="chip-group"></div>
             </div>
             <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px">+ Create User</button>
@@ -523,7 +660,7 @@
           <h2>My Account</h2>
           <p><strong>Name:</strong> <span id="acc-name">--</span></p>
           <p><strong>Username:</strong> <span id="acc-username">--</span></p>
-          <p><strong>Role:</strong> <span id="acc-role">--</span></p>
+          <p><strong>Active Role View:</strong> <span id="acc-role">--</span></p>
           <p><strong>Visible Zones:</strong> <span id="acc-zones">--</span></p>
           <p class="muted" id="acc-perms"></p>
         </div>
@@ -547,7 +684,7 @@
 
     <!-- Mobile Bottom Navigation -->
     <nav class="bottom-nav" id="bottom-nav">
-      <button data-tab="now" class="active"><span class="nav-ico">●</span><span>Now</span></button>
+      <button data-tab="now" class="active"><span class="nav-ico">●</span><span>Farm</span></button>
       <button data-tab="control" data-roles="admin,controller,caretaker"><span class="nav-ico">▶</span><span>Control</span></button>
       <button data-tab="charts"><span class="nav-ico">▤</span><span>Charts</span></button>
       <button data-tab="settings" data-roles="admin,controller"><span class="nav-ico">⚙</span><span>Settings</span></button>
@@ -555,8 +692,21 @@
     </nav>
   </div>
 
+  <!-- Contextual Zone / Pump Room Bottom Sheet -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden">
+    <div class="drawer-sheet">
+      <div class="drawer-head">
+        <h3 id="drawer-title">Details</h3>
+        <button id="btn-close-drawer" type="button" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <div id="drawer-body"></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
+  <script src="/static/weather_fx.js"></script>
+  <script src="/static/farm_map.js"></script>
   <script src="/static/charts.js"></script>
   <script src="/static/app.js"></script>
 </body>
