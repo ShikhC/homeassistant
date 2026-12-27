@@ -155,6 +155,7 @@ class FarmDB:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     ts TEXT NOT NULL,
                     zones TEXT NOT NULL,
+                    subzones TEXT NOT NULL DEFAULT '[]',
                     fertiliser_type TEXT NOT NULL,
                     target_kg REAL NOT NULL,
                     actual_kg REAL,
@@ -236,6 +237,8 @@ class FarmDB:
             fl_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(fertigation_log)").fetchall()}
             if "unit" not in fl_cols:
                 self._conn.execute("ALTER TABLE fertigation_log ADD COLUMN unit TEXT NOT NULL DEFAULT 'kg'")
+            if "subzones" not in fl_cols:
+                self._conn.execute("ALTER TABLE fertigation_log ADD COLUMN subzones TEXT NOT NULL DEFAULT '[]'")
 
             rz_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(run_zone_items)").fetchall()}
             if "water_mode" not in rz_cols:
@@ -773,6 +776,7 @@ class FarmDB:
         self,
         *,
         zones: list[int],
+        subzones: list[str] | None = None,
         fertiliser_type: str,
         target_kg: float,
         actual_kg: float | None,
@@ -785,16 +789,20 @@ class FarmDB:
         ts: str | None = None,
     ) -> dict[str, Any]:
         clean_zones = sorted({int(z) for z in zones if 1 <= int(z) <= 6})
+        clean_subzones = [str(s).strip().lower() for s in (subzones or []) if str(s).strip()]
+        if not clean_subzones:
+            clean_subzones = [str(z) for z in clean_zones]
         clean_unit = "L" if str(unit).upper() == "L" else "kg"
         with self._lock, self._conn:
             cur = self._conn.execute(
                 """
-                INSERT INTO fertigation_log(ts, zones, fertiliser_type, target_kg, actual_kg, unit, water_litres, triggered_by, source, status, notes)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO fertigation_log(ts, zones, subzones, fertiliser_type, target_kg, actual_kg, unit, water_litres, triggered_by, source, status, notes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     ts or utcnow_iso(),
                     json.dumps(clean_zones),
+                    json.dumps(clean_subzones),
                     fertiliser_type.strip(),
                     float(target_kg),
                     float(actual_kg) if actual_kg is not None else None,
@@ -820,6 +828,13 @@ class FarmDB:
     def _row_to_fert(self, r: sqlite3.Row) -> dict[str, Any]:
         d = dict(r)
         d["zones"] = json.loads(d["zones"])
+        raw_sub = d.get("subzones")
+        try:
+            d["subzones"] = json.loads(raw_sub) if raw_sub else []
+        except (TypeError, ValueError):
+            d["subzones"] = []
+        if not d["subzones"]:
+            d["subzones"] = [str(z) for z in d["zones"]]
         if "unit" not in d or not d["unit"]:
             d["unit"] = "kg"
         return d
@@ -864,6 +879,10 @@ class FarmDB:
 
             rec_out = dict(rec)
             rec_out["zones"] = rec_zones
+            rec_out["subzones"] = [
+                sz for sz in (rec.get("subzones") or [])
+                if sz and sz[0].isdigit() and int(sz[0]) in target_zones
+            ] or [str(z) for z in rec_zones]
             rec_out["effective_kg"] = kg_visible
             records.append(rec_out)
 

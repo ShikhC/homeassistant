@@ -506,6 +506,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         any_subzone_split = any(it.subzone != "both" for it in ordered_items)
         zone_rows: list[dict[str, Any]] = []
         fert_zones: list[int] = []
+        fert_subzones: list[str] = []
         total_fert = 0.0
         total_water = 0.0
         max_valves = int(bridge._snapshot.get("safety", {}).get("zones_at_once") or 1) * 2
@@ -530,6 +531,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if f_tgt > 0:
                 if it.zone not in fert_zones:
                     fert_zones.append(it.zone)
+                sz_tag = f"{it.zone}{'' if sub == 'both' else sub}"
+                if sz_tag not in fert_subzones:
+                    fert_subzones.append(sz_tag)
                 total_fert = round(total_fert + f_tgt, 2)
 
             v_need = 2 if sub == "both" else 1
@@ -578,6 +582,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             fert_record = db.log_fertigation(
                 zones=sorted(fert_zones),
+                subzones=fert_subzones,
                 fertiliser_type=ftype,
                 target_kg=total_fert,
                 actual_kg=total_fert if cfg.demo_mode else None,

@@ -464,6 +464,49 @@ def test_crop_fertigation_schedules_csv_subzone_scaling_and_suggestions(client: 
     assert z1_ca["status"] == "upcoming" and z1_ca["due_in_days"] == 4
     assert z2a_ca["status"] in ("due_today", "overdue")
 
+    # 6. Subzone-isolated fertigation tracking: tag Z4a (Watermelon) and Z4b (Watermelon) separately;
+    #    feeding Z4a ONLY must NOT mark Z4b as fed!
+    assert client.post(
+        "/api/crops/plantings",
+        headers=admin_hdr,
+        json={"zone": 4, "subzone": "a", "schedule_id": wm["id"], "sow_date": sow_date},
+    ).status_code == 201
+    assert client.post(
+        "/api/crops/plantings",
+        headers=admin_hdr,
+        json={"zone": 4, "subzone": "b", "schedule_id": wm["id"], "sow_date": sow_date},
+    ).status_code == 201
+    client.app.state.db.log_fertigation(
+        zones=[4],
+        subzones=["4a"],
+        fertiliser_type="Calcium Nitrate",
+        target_kg=1.75,
+        actual_kg=1.75,
+        water_litres=1500.0,
+        triggered_by="admin",
+        source="app",
+        status="completed",
+        ts=f"{ref_date.isoformat()}T09:00:00+00:00",
+    )
+    sug3 = client.get(f"/api/crops/suggestions?date={ref_date.isoformat()}", headers=admin_hdr).json()
+    z4a_ca = next(it for it in sug3["items"] if it["zone_tag"] == "Z4a" and it["fertiliser_type"] == "Calcium Nitrate")
+    z4b_ca = next(it for it in sug3["items"] if it["zone_tag"] == "Z4b" and it["fertiliser_type"] == "Calcium Nitrate")
+    assert z4a_ca["status"] == "upcoming" and z4a_ca["due_in_days"] == 4
+    assert z4b_ca["status"] in ("due_today", "overdue")
+
+    # 7. Delete saved crop schedule: Controller gets 403, Admin gets 200 and schedule is removed
+    client.post(
+        "/api/users",
+        headers=admin_hdr,
+        json={"username": "ctrl_crop", "display_name": "Ctrl", "role": "controller", "password": "password123"},
+    )
+    ctrl_hdr = _login(client, "ctrl_crop", "password123")
+    tomato_id = imp.json()["schedule"]["id"]
+    assert client.delete(f"/api/crops/schedules/{tomato_id}", headers=ctrl_hdr).status_code == 403
+    assert client.delete(f"/api/crops/schedules/{tomato_id}", headers=admin_hdr).status_code == 200
+    remaining_ids = [s["id"] for s in client.get("/api/crops/schedules", headers=admin_hdr).json()["schedules"]]
+    assert tomato_id not in remaining_ids
+
 
 def test_user_disable_and_password_change(client: TestClient):
     admin_hdr = _login(client, "admin", "adminpassword")

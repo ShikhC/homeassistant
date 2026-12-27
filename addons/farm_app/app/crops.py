@@ -126,8 +126,9 @@ def compute_crop_suggestions(
     """
     ref_day = today or dt.datetime.now(dt.timezone.utc).date()
 
-    # Index last applied date per (zone, fertiliser_type_lower)
-    last_applied: dict[tuple[int, str], dt.date] = {}
+    # Index last applied date per (zone_or_subzone_tag, fertiliser_type_lower).
+    # Whole-zone logs ("4") cover "4", "4a", and "4b"; subzone logs ("4a") ONLY cover "4a".
+    last_applied: dict[tuple[str, str], dt.date] = {}
     for rec in recent_fert_logs:
         ft_key = str(rec.get("fertiliser_type") or "").strip().lower()
         ts_day_s = str(rec.get("ts") or "")[:10]
@@ -135,10 +136,16 @@ def compute_crop_suggestions(
             rec_day = dt.date.fromisoformat(ts_day_s)
         except ValueError:
             continue
-        for z in rec.get("zones") or []:
-            k = (int(z), ft_key)
-            if k not in last_applied or rec_day > last_applied[k]:
-                last_applied[k] = rec_day
+        tags = rec.get("subzones") or [str(z) for z in (rec.get("zones") or [])]
+        for raw_tag in tags:
+            tag = str(raw_tag).strip().lower()
+            if not tag:
+                continue
+            covered = [tag, f"{tag}a", f"{tag}b"] if tag.isdigit() else [tag]
+            for ck in covered:
+                k = (ck, ft_key)
+                if k not in last_applied or rec_day > last_applied[k]:
+                    last_applied[k] = rec_day
 
     items: list[dict[str, Any]] = []
     planting_summaries: list[dict[str, Any]] = []
@@ -197,7 +204,8 @@ def compute_crop_suggestions(
                 due_status = "upcoming"
                 last_date_s = None
             else:
-                last_d = last_applied.get((zone, ftype.lower())) if ftype else None
+                z_lookup = f"{zone}{'' if subzone == 'both' else subzone}"
+                last_d = last_applied.get((z_lookup, ftype.lower())) if ftype else None
                 last_date_s = last_d.isoformat() if last_d else None
                 stage_start_date = sow + dt.timedelta(days=int(step["day_from"]) - 1)
                 if last_d and last_d >= stage_start_date:

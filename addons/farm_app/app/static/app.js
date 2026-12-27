@@ -247,6 +247,8 @@ function applyRoleVisibility() {
   byId("sec-safety").classList.toggle("hidden", !isAdmin);
   byId("sec-ferts").classList.toggle("hidden", !isAdmin);
   byId("sec-users").classList.toggle("hidden", !isAdmin);
+  const delSchedBtn = byId("btn-delete-selected-schedule");
+  if (delSchedBtn) delSchedBtn.classList.toggle("hidden", !isAdmin);
   byId("sec-crop-schedules").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-schedule").classList.toggle("hidden", !["admin", "controller"].includes(role));
   byId("sec-audit").classList.toggle("hidden", !["admin", "controller"].includes(role));
@@ -913,12 +915,16 @@ function renderPlanBuilder() {
         const sub = it.subzone || "both";
         const areaTag = sub === "both" ? "0.4 ha" : "0.2 ha";
         const hasSibling = state.planItems.some((o, i) => i !== idx && o.zone === it.zone);
+        const otherSub = sub === "a" ? "b" : "a";
+        const splitBtnHtml = sub === "both"
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-plan-split="${idx}">Split a/b</button>`
+          : (!hasSibling ? `<button type="button" class="btn btn-ghost btn-sm" data-plan-add-sibling="${idx}">+ Add Z${it.zone}${otherSub}</button>` : "");
         return `
           <div class="plan-row-card" data-idx="${idx}">
             <div class="plan-row-head">
               <div><strong>Zone ${it.zone}${sub === "both" ? "" : sub}</strong> <span class="tag">${areaTag}</span><span class="muted">${cropInfo}${mInfo}</span></div>
               <div style="display:flex;gap:6px">
-                ${sub === "both" ? `<button type="button" class="btn btn-ghost btn-sm" data-plan-split="${idx}">Split a/b</button>` : ""}
+                ${splitBtnHtml}
                 <button type="button" class="btn btn-ghost btn-sm" data-plan-rm-idx="${idx}">Remove</button>
               </div>
             </div>
@@ -979,6 +985,17 @@ function renderPlanBuilder() {
           { ...orig, subzone: "a", water_litres: halfL, fert_target: halfF },
           { ...orig, subzone: "b", water_litres: halfL, fert_target: halfF }
         );
+        renderPlanBuilder();
+      });
+    });
+
+    rowsEl.querySelectorAll("[data-plan-add-sibling]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-plan-add-sibling"));
+        const orig = state.planItems[idx];
+        if (!orig) return;
+        const otherSub = orig.subzone === "a" ? "b" : "a";
+        state.planItems.splice(idx + 1, 0, { ...orig, subzone: otherSub });
         renderPlanBuilder();
       });
     });
@@ -1107,7 +1124,8 @@ function renderFertLedger() {
   }
   tbody.innerHTML = rows
     .map((r) => {
-      const zStr = (r.zones || []).map((z) => `Z${z}`).join(", ");
+      const subTags = r.subzones && r.subzones.length ? r.subzones : (r.zones || []).map((z) => String(z));
+      const zStr = subTags.map((z) => `Z${z}`).join(", ");
       const unit = r.unit || "kg";
       const act = r.actual_kg !== null && r.actual_kg !== undefined ? `${fmt(r.actual_kg, 2)} ${unit}` : "pending";
       const srcCls = r.source === "tough" ? "tag-tough" : "tag-app";
@@ -1300,9 +1318,19 @@ async function loadCropSchedulesAndPlantings() {
 
 function renderSelectedScheduleSteps() {
   const sel = byId("view-schedule-select");
-  if (!sel || !sel.value) return;
+  const delBtn = byId("btn-delete-selected-schedule");
+  const expBtn = byId("btn-download-selected-csv");
+  if (!sel || !sel.value || state.cropSchedules.length === 0) {
+    byId("schedule-desc-text").textContent = "No saved crop schedules. Upload a CSV above to create one.";
+    byId("schedule-steps-body").innerHTML = "";
+    if (delBtn) delBtn.disabled = true;
+    if (expBtn) expBtn.disabled = true;
+    return;
+  }
   const sched = state.cropSchedules.find((s) => String(s.id) === String(sel.value));
   if (!sched) return;
+  if (delBtn) delBtn.disabled = false;
+  if (expBtn) expBtn.disabled = false;
   byId("schedule-desc-text").textContent = sched.description || "";
   byId("schedule-steps-body").innerHTML = (sched.steps || [])
     .map(
@@ -1888,6 +1916,23 @@ function wireEvents() {
   byId("btn-download-selected-csv").addEventListener("click", () => {
     const sid = byId("view-schedule-select").value;
     if (sid) window.open(`/api/crops/schedules/${sid}/csv`, "_blank");
+  });
+
+  byId("btn-delete-selected-schedule").addEventListener("click", async () => {
+    const sid = byId("view-schedule-select").value;
+    if (!sid) return;
+    const sched = state.cropSchedules.find((s) => String(s.id) === String(sid));
+    const name = sched ? sched.name : `#${sid}`;
+    if (!window.confirm(`Delete crop schedule "${name}"?\n\nAny zone/subzone currently tagged with this schedule will also be cleared.`)) {
+      return;
+    }
+    try {
+      await api(`/api/crops/schedules/${sid}`, { method: "DELETE" });
+      toast(`Deleted crop schedule: ${name}`);
+      await Promise.all([loadCropSchedulesAndPlantings(), refreshStatus()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
   });
 
   // Change Password
