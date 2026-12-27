@@ -490,15 +490,16 @@ class HABridge:
                 s_dt = parse_iso(started_at) or now_dt
                 elapsed_min = round(max(0.0, (now_dt - s_dt).total_seconds() / 60.0), 2)
                 w_done = round(max(float(item["water_done_l"]), max(0.0, w_target - owed_l)), 1) if w_target > 0 else float(item["water_done_l"])
-                frac = (elapsed_min / t_target) if (run["mode"] == "time" and t_target > 0) else ((w_done / w_target) if w_target > 0 else 0.0)
+                item_mode = str(item.get("water_mode") or run["mode"] or "litres")
+                frac = (elapsed_min / t_target) if (item_mode == "time" and t_target > 0) else ((w_done / w_target) if w_target > 0 else 0.0)
                 frac = max(0.0, min(1.0, frac))
                 if f_target > 0:
                     f_done = round(min(f_target, fert_used_total if fert_used_total is not None else f_target * frac), 2)
                 else:
                     f_done = 0.0
 
-                done_now = (run["mode"] == "time" and t_target > 0 and elapsed_min >= t_target) or (
-                    run["mode"] == "litres" and w_target > 0 and owed_l <= 0.5 and w_done >= w_target * 0.95
+                done_now = (item_mode == "time" and t_target > 0 and elapsed_min >= t_target) or (
+                    item_mode == "litres" and w_target > 0 and owed_l <= 0.5 and w_done >= w_target * 0.95
                 )
                 self.db.update_run_zone_item(
                     item["id"],
@@ -511,7 +512,7 @@ class HABridge:
                 )
                 if not done_now:
                     all_done = False
-                elif run["mode"] == "time":
+                elif item_mode == "time":
                     time_run_finished = True
             elif cur_status == "in_progress" and owed_l <= 0.5:
                 self.db.update_run_zone_item(
@@ -692,7 +693,7 @@ class HABridge:
             self._preview_run = None
             return None
         now = utcnow_iso()
-        # Exact narrative example: 5 kg NPK 19-19-19 across Z1, Z2, Z4, Z6
+        # Narrative preview: 1 nutrient (NPK 19-19-19), custom per-zone targets + 1 water-only zone
         self._preview_run = {
             "id": 0,
             "is_preview": True,
@@ -705,12 +706,12 @@ class HABridge:
             "triggered_by": "preview",
             "source": "preview",
             "status": "running",
-            "notes": "Simulated multi-zone fertigation preview (no relays switched)",
+            "notes": "Simulated per-zone run preview (no relays switched)",
             "zones": [
-                {"zone": 1, "seq_order": 0, "water_target_l": 2000.0, "water_done_l": 2000.0, "time_target_min": 6.0, "time_done_min": 6.0, "fert_target": 5.0, "fert_done": 5.0, "fert_unit": "kg", "status": "done"},
-                {"zone": 2, "seq_order": 1, "water_target_l": 2000.0, "water_done_l": 2000.0, "time_target_min": 6.0, "time_done_min": 6.0, "fert_target": 5.0, "fert_done": 5.0, "fert_unit": "kg", "status": "done"},
-                {"zone": 4, "seq_order": 2, "water_target_l": 2000.0, "water_done_l": 1200.0, "time_target_min": 6.0, "time_done_min": 3.6, "fert_target": 5.0, "fert_done": 3.0, "fert_unit": "kg", "status": "in_progress"},
-                {"zone": 6, "seq_order": 3, "water_target_l": 2000.0, "water_done_l": 0.0, "time_target_min": 6.0, "time_done_min": 0.0, "fert_target": 5.0, "fert_done": 0.0, "fert_unit": "kg", "status": "queued"},
+                {"zone": 1, "seq_order": 0, "water_mode": "litres", "water_target_l": 2500.0, "water_done_l": 2500.0, "time_target_min": 6.9, "time_done_min": 6.9, "fert_target": 5.0, "fert_done": 5.0, "fert_unit": "kg", "status": "done"},
+                {"zone": 2, "seq_order": 1, "water_mode": "litres", "water_target_l": 1500.0, "water_done_l": 1500.0, "time_target_min": 4.1, "time_done_min": 4.1, "fert_target": 3.0, "fert_done": 3.0, "fert_unit": "kg", "status": "done"},
+                {"zone": 4, "seq_order": 2, "water_mode": "time", "water_target_l": 3633.0, "water_done_l": 2180.0, "time_target_min": 10.0, "time_done_min": 6.0, "fert_target": 5.0, "fert_done": 3.0, "fert_unit": "kg", "status": "in_progress"},
+                {"zone": 6, "seq_order": 3, "water_mode": "litres", "water_target_l": 1800.0, "water_done_l": 0.0, "time_target_min": 5.0, "time_done_min": 0.0, "fert_target": 0.0, "fert_done": 0.0, "fert_unit": "kg", "status": "queued"},
             ],
         }
         return self._preview_run
@@ -731,11 +732,12 @@ class HABridge:
             f_t = float(item.get("fert_target") or 0.0)
             f_d = float(item.get("fert_done") or 0.0)
 
+            item_mode = str(item.get("water_mode") or run["mode"] or "litres")
             if item["status"] == "done":
                 pct = 100.0
             elif item["status"] == "queued":
                 pct = 0.0
-            elif run["mode"] == "time" and t_t > 0:
+            elif item_mode == "time" and t_t > 0:
                 pct = min(100.0, round((t_d / t_t) * 100.0, 1))
             elif w_t > 0:
                 pct = min(100.0, round((w_d / w_t) * 100.0, 1))
@@ -747,7 +749,7 @@ class HABridge:
             # ETA in minutes
             if item["status"] == "done":
                 eta_min = 0.0
-            elif run["mode"] == "time" and t_t > 0:
+            elif item_mode == "time" and t_t > 0:
                 eta_min = round(max(0.0, t_t - t_d), 1)
             else:
                 flow_m3h = float(self._snapshot["zones"].get(str(item["zone"]), {}).get("expected_flow_m3h") or DEFAULT_ZONE_FLOW_M3H)
@@ -755,6 +757,7 @@ class HABridge:
                 eta_min = round((rem_l / max(flow_m3h * 1000.0, 1.0)) * 60.0, 1)
 
             enriched = dict(item)
+            enriched["water_mode"] = item_mode
             enriched["progress_pct"] = pct
             enriched["eta_min"] = eta_min
             vis_zones.append(enriched)

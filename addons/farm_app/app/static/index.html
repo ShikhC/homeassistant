@@ -184,101 +184,52 @@
       <!-- TAB 2: CONTROL (Admin, Controller, Caretaker) -->
       <section id="tab-control" class="tab-panel hidden">
         <div class="card">
-          <h2>Irrigate Zones</h2>
-          <label class="field-label">Select Zone(s)</label>
-          <div id="run-zone-chips" class="chip-group"></div>
+          <h2>Build Irrigation &amp; Fertigation Run</h2>
+          <p class="muted" style="margin-top:0">
+            Add each zone you want in this cycle and set its own water (Litres or Time) and dose. Restricted to <strong>one nutrient per run</strong> for single-tank safety (set a zone's dose to <code>0</code> for water-only).
+          </p>
 
-          <label class="field-label">Target Mode</label>
-          <div class="seg-group" id="run-mode-seg">
-            <button type="button" class="seg-btn active" data-mode="litres">By Litres (L)</button>
-            <button type="button" class="seg-btn" data-mode="time">By Time (min)</button>
-          </div>
-
-          <div id="run-litres-panel">
-            <div class="chip-group" id="run-litre-presets">
-              <button type="button" class="chip" data-litres="500">500 L</button>
-              <button type="button" class="chip selected-green" data-litres="1000">1,000 L</button>
-              <button type="button" class="chip" data-litres="2000">2,000 L</button>
-              <button type="button" class="chip" data-litres="5000">5,000 L</button>
-            </div>
-            <input id="run-litres-input" type="number" min="10" max="50000" step="50" value="1000" />
-          </div>
-
-          <div id="run-time-panel" class="hidden">
-            <div class="chip-group" id="run-time-presets">
-              <button type="button" class="chip" data-min="5">5 min</button>
-              <button type="button" class="chip selected-green" data-min="15">15 min</button>
-              <button type="button" class="chip" data-min="30">30 min</button>
-              <button type="button" class="chip" data-min="60">60 min</button>
-            </div>
-            <input id="run-minutes-input" type="number" min="1" max="360" step="1" value="15" />
-            <div class="muted" style="margin-top:4px;font-size:0.76rem">Converts to expected volume using each zone's flow rate &amp; enforces a live auto-stop timer.</div>
-          </div>
-
-          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
-            <button id="btn-start-run" type="button" class="btn btn-primary">Start Irrigation</button>
-            <button id="btn-stop-ctrl" type="button" class="btn btn-danger">STOP ALL</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Fertigate Zones (Tracked Per Zone)</h2>
-          <label class="field-label">Select Zone(s)</label>
-          <div id="fert-zone-chips" class="chip-group"></div>
-
+          <!-- Step 1: Optional Single Nutrient for the whole run -->
           <div class="form-row">
             <div>
-              <label class="field-label" for="fert-type-select">Fertiliser Type</label>
-              <select id="fert-type-select"></select>
+              <label class="field-label" for="plan-fert-select">Nutrient for this Run (max 1)</label>
+              <select id="plan-fert-select"></select>
             </div>
-            <div>
-              <label class="field-label" for="fert-unit-select">Dose Unit</label>
-              <select id="fert-unit-select">
+            <div id="plan-fert-unit-wrap" class="hidden">
+              <label class="field-label" for="plan-fert-unit">Dose Unit</label>
+              <select id="plan-fert-unit">
                 <option value="kg">kg (weight)</option>
                 <option value="L">L (liquid litres)</option>
               </select>
             </div>
-            <div>
-              <label class="field-label" for="fert-kg-input">Dose Amount</label>
-              <input id="fert-kg-input" type="number" min="0.1" max="500" step="0.1" value="5.0" />
-            </div>
-            <div>
-              <label class="field-label" for="fert-scope-select">Apply Dose As</label>
-              <select id="fert-scope-select">
-                <option value="per_zone">Per Selected Zone</option>
-                <option value="total">Split Total Across Zones</option>
-              </select>
+            <div id="plan-fert-cap-wrap" class="hidden">
+              <label class="field-label" for="plan-fert-maxmin">Max Dose Cap (min)</label>
+              <input id="plan-fert-maxmin" type="number" min="1" max="120" step="1" value="25" />
             </div>
           </div>
 
-          <div class="form-row" style="margin-top:4px">
-            <div>
-              <label class="field-label" for="fert-water-mode">Carrier Water Mode</label>
-              <select id="fert-water-mode">
-                <option value="litres">Water by Litres (L/zone)</option>
-                <option value="time">Water by Time (min/zone)</option>
-              </select>
-            </div>
-            <div id="fert-water-litres-wrap">
-              <label class="field-label" for="fert-water-input">Carrier Water / Zone (L)</label>
-              <input id="fert-water-input" type="number" min="0" max="50000" step="100" value="2000" />
-            </div>
-            <div id="fert-water-min-wrap" class="hidden">
-              <label class="field-label" for="fert-water-min-input">Carrier Time / Zone (min)</label>
-              <input id="fert-water-min-input" type="number" min="1" max="360" step="1" value="15" />
-            </div>
-            <div>
-              <label class="field-label" for="fert-maxmin-input">Max Dose Cap (min)</label>
-              <input id="fert-maxmin-input" type="number" min="1" max="120" step="1" value="20" />
+          <!-- Step 2: Add Zones -->
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px">
+            <label class="field-label" style="margin:0">Tap to Add Zone(s) to Queue</label>
+            <div style="display:flex;gap:6px">
+              <button id="btn-plan-copy-first" type="button" class="btn btn-ghost btn-sm">Copy 1st to All</button>
+              <button id="btn-plan-clear" type="button" class="btn btn-ghost btn-sm">Clear</button>
             </div>
           </div>
+          <div id="plan-add-zone-chips" class="chip-group"></div>
 
-          <label class="field-label" for="fert-notes-input">Notes (optional)</label>
-          <input id="fert-notes-input" type="text" maxlength="300" placeholder="e.g. Morning bloom feed, tank refilled" />
+          <!-- Dynamic Per-Zone Requirement Rows -->
+          <div id="plan-rows-container" class="plan-rows"></div>
 
-          <button id="btn-start-fert" type="button" class="btn btn-accent" style="margin-top:12px">
-            Start &amp; Track Fertigation
-          </button>
+          <label class="field-label" for="plan-notes-input">Notes (optional)</label>
+          <input id="plan-notes-input" type="text" maxlength="300" placeholder="e.g. Morning tomato potash + okra water-only" />
+
+          <div id="plan-summary-bar" class="plan-summary-bar">Add at least one zone above to build a run.</div>
+
+          <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap">
+            <button id="btn-start-plan" type="button" class="btn btn-primary">Start Planned Run</button>
+            <button id="btn-stop-ctrl" type="button" class="btn btn-danger">STOP ALL</button>
+          </div>
         </div>
 
         <div class="card">

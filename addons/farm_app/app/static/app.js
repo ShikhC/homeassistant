@@ -13,9 +13,7 @@ const state = {
   pollTimer: null,
   viewAs: { mode: "self", role: "", userId: "" }, // Admin-only View-As selection
   viewAsOptions: [],
-  runZones: new Set([1]),
-  runMode: "litres",
-  fertZones: new Set([1]),
+  planItems: [], // [{ zone, water_mode, water_litres, water_minutes, fert_target }]
   newUserZones: new Set([1, 2]),
   chartZone: null,
   chartDays: 30,
@@ -274,12 +272,14 @@ function switchTab(tabName) {
 
 function buildStaticChips() {
   const allowed = state.user.allowed_zones || [1, 2, 3, 4, 5, 6];
-  state.runZones = new Set([allowed[0] || 1]);
-  state.fertZones = new Set([allowed[0] || 1]);
+  if (state.planItems.length === 0 && allowed.length > 0) {
+    state.planItems = [{ zone: allowed[0], water_mode: "litres", water_litres: 1500, water_minutes: 10, fert_target: 3.0 }];
+  } else {
+    state.planItems = state.planItems.filter((it) => allowed.includes(it.zone));
+  }
   state.chartZone = null;
 
-  renderToggleChips("run-zone-chips", allowed, state.runZones);
-  renderToggleChips("fert-zone-chips", allowed, state.fertZones);
+  renderPlanBuilder();
   renderToggleChips("nu-zone-chips", [1, 2, 3, 4, 5, 6], state.newUserZones);
 
   const scopeEl = byId("chart-scope-chips");
@@ -450,11 +450,13 @@ function renderStoryHero(f) {
         : "IRRIGATION ACTIVE";
 
     if (isFert) {
-      const perZoneTarget = activeRun.zones[0]?.fert_target || 0;
+      const totalF = Number(activeRun.total_fert_target || 0);
       const runSummary = runZs.length > 0
-        ? `Z${runZs[0].zone} in progress (${fmt(runZs[0].fert_done, 1)} / ${fmt(runZs[0].fert_target, 1)} ${unit})`
+        ? (runZs[0].fert_target > 0
+            ? `Z${runZs[0].zone} in progress (${fmt(runZs[0].fert_done, 1)} / ${fmt(runZs[0].fert_target, 1)} ${unit})`
+            : `Z${runZs[0].zone} watering (${Math.round(runZs[0].progress_pct || 0)}%)`)
         : "Finishing dose";
-      headline.textContent = `${activeRun.fertiliser_type} — ${fmt(perZoneTarget, 1)} ${unit}/zone · ${runSummary}`;
+      headline.textContent = `${activeRun.fertiliser_type} (${fmt(totalF, 1)} ${unit} total) · ${runSummary}`;
       const parts = [];
       if (doneZs.length) parts.push(`Done: ${doneZs.join(", ")}`);
       if (queuedZs.length) parts.push(`Queued: ${queuedZs.join(", ")}`);
@@ -473,20 +475,22 @@ function renderStoryHero(f) {
       sub.textContent = parts.join(" · ");
     }
 
-    // Per-zone progress rows
+    // Per-zone progress rows (respecting each zone's own water_mode & fert_target)
     listEl.innerHTML = activeRun.zones.map((z) => {
       const pct = Math.max(0, Math.min(100, Number(z.progress_pct || 0)));
+      const zoneHasFert = Boolean(isFert && Number(z.fert_target || 0) > 0);
       const badgeCls = z.status === "done" ? "ok" : z.status === "in_progress" ? "info" : "";
       const statusLbl = z.status === "done" ? "Done ✓" : z.status === "in_progress" ? "In Progress" : "Queued";
-      const barCls = z.status === "done" ? "done" : z.status === "queued" ? "queued" : isFert ? "fert" : "water";
+      const barCls = z.status === "done" ? "done" : z.status === "queued" ? "queued" : zoneHasFert ? "fert" : "water";
 
-      const waterLbl = activeRun.mode === "time"
+      const zMode = z.water_mode || activeRun.mode || "litres";
+      const waterLbl = zMode === "time"
         ? `Time: ${fmt(z.time_done_min, 1)} / ${fmt(z.time_target_min, 0)} min`
         : `Water: ${Math.round(z.water_done_l || 0).toLocaleString()} / ${Math.round(z.water_target_l || 0).toLocaleString()} L`;
 
-      const fertLbl = isFert && z.fert_target > 0
+      const fertLbl = zoneHasFert
         ? `<strong>${escHtml(activeRun.fertiliser_type)}: ${fmt(z.fert_done, 1)} / ${fmt(z.fert_target, 1)} ${escHtml(z.fert_unit || unit)}</strong>`
-        : "";
+        : (isFert ? `<span class="muted">Water only</span>` : "");
 
       return `
         <div class="run-zone-row rz-${escHtml(z.status)}">
@@ -721,14 +725,12 @@ function openZoneDrawer(z) {
   if (canControl) {
     byId("drw-go-irrigate").addEventListener("click", () => {
       closeDrawer();
-      state.runZones = new Set([z]);
-      renderToggleChips("run-zone-chips", state.user.allowed_zones, state.runZones);
+      addZoneToPlan(z, false);
       switchTab("control");
     });
     byId("drw-go-fertigate").addEventListener("click", () => {
       closeDrawer();
-      state.fertZones = new Set([z]);
-      renderToggleChips("fert-zone-chips", state.user.allowed_zones, state.fertZones);
+      addZoneToPlan(z, true);
       switchTab("control");
     });
     byId("drw-go-spot").addEventListener("click", () => {
@@ -776,29 +778,183 @@ function closeDrawer() {
   byId("drawer-backdrop").classList.add("hidden");
 }
 
-// ---------- Fertilisers ----------
+// ---------- Fertilisers & Per-Zone Run Builder ----------
 
 async function loadFertilisers() {
   try {
     const data = await api("/api/fertilisers");
     state.fertilisers = data.fertilisers || [];
-    const sel = byId("fert-type-select");
-    sel.innerHTML = state.fertilisers
-      .map((f) => `<option value="${escHtml(f.name)}" data-unit="${escHtml(f.default_unit || "kg")}">${escHtml(f.name)} (${escHtml(f.default_unit || "kg")})${f.description ? " — " + escHtml(f.description) : ""}</option>`)
-      .join("");
+    const sel = byId("plan-fert-select");
+    const prev = sel.value || "";
+    const opts = [`<option value="" data-unit="kg">None (Water only)</option>`];
+    state.fertilisers.forEach((f) => {
+      opts.push(
+        `<option value="${escHtml(f.name)}" data-unit="${escHtml(f.default_unit || "kg")}">${escHtml(f.name)} (${escHtml(f.default_unit || "kg")})${f.description ? " — " + escHtml(f.description) : ""}</option>`
+      );
+    });
+    sel.innerHTML = opts.join("");
+    if (prev) sel.value = prev;
     syncSelectedFertUnit();
+    renderPlanBuilder();
   } catch (err) {
     toast(err.message, true);
   }
 }
 
 function syncSelectedFertUnit() {
-  const sel = byId("fert-type-select");
-  const opt = sel.options[sel.selectedIndex];
-  if (opt) {
-    const u = opt.getAttribute("data-unit") || "kg";
-    byId("fert-unit-select").value = u;
+  const sel = byId("plan-fert-select");
+  const hasFert = Boolean(sel && sel.value);
+  byId("plan-fert-unit-wrap").classList.toggle("hidden", !hasFert);
+  byId("plan-fert-cap-wrap").classList.toggle("hidden", !hasFert);
+  const opt = sel && sel.options[sel.selectedIndex];
+  if (hasFert && opt) {
+    byId("plan-fert-unit").value = opt.getAttribute("data-unit") || "kg";
   }
+}
+
+function addZoneToPlan(z, wantFert = false) {
+  if (wantFert && !byId("plan-fert-select").value && state.fertilisers.length > 0) {
+    byId("plan-fert-select").value = state.fertilisers[0].name;
+    syncSelectedFertUnit();
+  }
+  const existing = state.planItems.find((it) => it.zone === z);
+  if (!existing) {
+    const first = state.planItems[0];
+    state.planItems.push({
+      zone: z,
+      water_mode: first ? first.water_mode : "litres",
+      water_litres: first ? first.water_litres : 1500,
+      water_minutes: first ? first.water_minutes : 10,
+      fert_target: wantFert ? (first && first.fert_target > 0 ? first.fert_target : 3.0) : (byId("plan-fert-select").value ? 3.0 : 0)
+    });
+  }
+  renderPlanBuilder();
+}
+
+function renderPlanBuilder() {
+  if (!state.user) return;
+  const allowed = state.user.allowed_zones || [1, 2, 3, 4, 5, 6];
+  const addedSet = new Set(state.planItems.map((it) => it.zone));
+  const ftype = byId("plan-fert-select") ? byId("plan-fert-select").value : "";
+  const unit = byId("plan-fert-unit") ? byId("plan-fert-unit").value : "kg";
+  const zSoil = (state.farm && state.farm.zone_soil) || {};
+
+  // + Add Zone chips
+  const chipsEl = byId("plan-add-zone-chips");
+  if (chipsEl) {
+    chipsEl.innerHTML = allowed
+      .map((z) => {
+        const added = addedSet.has(z);
+        return `<button type="button" class="chip ${added ? "selected-green" : ""}" data-plan-add="${z}">${added ? "✓ Z" + z : "+ Z" + z}</button>`;
+      })
+      .join("");
+    chipsEl.querySelectorAll("[data-plan-add]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const z = Number(btn.getAttribute("data-plan-add"));
+        if (addedSet.has(z)) {
+          state.planItems = state.planItems.filter((it) => it.zone !== z);
+          renderPlanBuilder();
+        } else {
+          addZoneToPlan(z, Boolean(ftype));
+        }
+      });
+    });
+  }
+
+  // Per-zone requirement cards
+  const rowsEl = byId("plan-rows-container");
+  if (!rowsEl) return;
+  if (state.planItems.length === 0) {
+    rowsEl.innerHTML = `<div class="muted" style="padding:10px 4px">Tap <strong>+ Z1</strong> .. <strong>+ Z6</strong> above to add zones to this run.</div>`;
+  } else {
+    rowsEl.innerHTML = state.planItems
+      .map((it, idx) => {
+        const zs = zSoil[String(it.zone)] || {};
+        const mInfo = zs.moisture_pct !== null && zs.moisture_pct !== undefined ? ` · ${Math.round(zs.moisture_pct)}% soil` : "";
+        const cropInfo = zs.crop ? ` · ${escHtml(zs.crop)}` : "";
+        const isTime = it.water_mode === "time";
+        return `
+          <div class="plan-row-card" data-idx="${idx}">
+            <div class="plan-row-head">
+              <div><strong>Zone ${it.zone}</strong><span class="muted">${cropInfo}${mInfo}</span></div>
+              <button type="button" class="btn btn-ghost btn-sm" data-plan-rm="${it.zone}">Remove</button>
+            </div>
+            <div class="plan-row-grid">
+              <div>
+                <label class="field-label" style="margin-top:0">Water Mode</label>
+                <select data-plan-field="water_mode" data-idx="${idx}">
+                  <option value="litres" ${!isTime ? "selected" : ""}>By Litres (L)</option>
+                  <option value="time" ${isTime ? "selected" : ""}>By Time (min)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" style="margin-top:0">${isTime ? "Duration (min)" : "Water (L)"}</label>
+                <input type="number" min="1" max="${isTime ? 360 : 50000}" step="${isTime ? 1 : 100}"
+                       value="${isTime ? it.water_minutes : it.water_litres}"
+                       data-plan-field="${isTime ? "water_minutes" : "water_litres"}" data-idx="${idx}" />
+              </div>
+              ${
+                ftype
+                  ? `<div>
+                      <label class="field-label" style="margin-top:0">${escHtml(ftype)} (${escHtml(unit)}, 0=water only)</label>
+                      <input type="number" min="0" max="500" step="0.1" value="${it.fert_target}"
+                             data-plan-field="fert_target" data-idx="${idx}" />
+                    </div>`
+                  : ""
+              }
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    rowsEl.querySelectorAll("[data-plan-rm]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const z = Number(btn.getAttribute("data-plan-rm"));
+        state.planItems = state.planItems.filter((it) => it.zone !== z);
+        renderPlanBuilder();
+      });
+    });
+
+    rowsEl.querySelectorAll("[data-plan-field]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const idx = Number(inp.getAttribute("data-idx"));
+        const field = inp.getAttribute("data-plan-field");
+        const item = state.planItems[idx];
+        if (!item) return;
+        if (field === "water_mode") {
+          item.water_mode = inp.value;
+          renderPlanBuilder();
+        } else {
+          item[field] = Number(inp.value || 0);
+          updatePlanSummary();
+        }
+      });
+    });
+  }
+  updatePlanSummary();
+}
+
+function updatePlanSummary() {
+  const bar = byId("plan-summary-bar");
+  if (!bar) return;
+  if (state.planItems.length === 0) {
+    bar.textContent = "Add at least one zone above to build a run.";
+    return;
+  }
+  const ftype = byId("plan-fert-select").value;
+  const unit = byId("plan-fert-unit").value;
+  let estWaterL = 0;
+  let totalFert = 0;
+  const parts = state.planItems.map((it) => {
+    const flow = (state.farm && state.farm.zones && state.farm.zones[String(it.zone)] && state.farm.zones[String(it.zone)].expected_flow_m3h) || 21.8;
+    const wl = it.water_mode === "time" ? Math.round((it.water_minutes / 60) * flow * 1000) : Math.round(it.water_litres || 0);
+    estWaterL += wl;
+    const ft = ftype ? Number(it.fert_target || 0) : 0;
+    totalFert += ft;
+    return `Z${it.zone} (${it.water_mode === "time" ? it.water_minutes + "m" : wl + "L"}${ft > 0 ? " + " + ft + unit : ""})`;
+  });
+  const fertSummary = ftype ? ` · ${totalFert.toFixed(1)} ${unit} ${ftype}` : " · Water only";
+  bar.textContent = `${state.planItems.length} zone${state.planItems.length > 1 ? "s" : ""}: ${parts.join(", ")} — Total ~${estWaterL.toLocaleString()} L${fertSummary}`;
 }
 
 // ---------- Analytics ----------
@@ -1161,99 +1317,66 @@ function wireEvents() {
   byId("btn-clear-fault-top").addEventListener("click", doClearFault);
   byId("btn-clear-fault-admin").addEventListener("click", doClearFault);
 
-  // Run Mode Toggle (Litres vs Time)
-  byId("run-mode-seg").querySelectorAll(".seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      byId("run-mode-seg").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.runMode = btn.getAttribute("data-mode");
-      byId("run-litres-panel").classList.toggle("hidden", state.runMode !== "litres");
-      byId("run-time-panel").classList.toggle("hidden", state.runMode !== "time");
-    });
-  });
-
-  byId("run-litre-presets").querySelectorAll(".chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      byId("run-litre-presets").querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
-      btn.classList.add("selected-green");
-      byId("run-litres-input").value = btn.getAttribute("data-litres");
-    });
-  });
-
-  byId("run-time-presets").querySelectorAll(".chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      byId("run-time-presets").querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
-      btn.classList.add("selected-green");
-      byId("run-minutes-input").value = btn.getAttribute("data-min");
-    });
-  });
-
-  // Start Irrigation (Litres OR Time)
-  byId("btn-start-run").addEventListener("click", async () => {
-    const zones = Array.from(state.runZones).sort((a, b) => a - b);
-    if (zones.length === 0) return toast("Select at least one zone", true);
-    const body = { zones, mode: state.runMode };
-    if (state.runMode === "time") {
-      const mins = Number(byId("run-minutes-input").value);
-      if (!mins || mins <= 0) return toast("Enter valid minutes", true);
-      body.minutes_per_zone = mins;
-    } else {
-      const litres = Number(byId("run-litres-input").value);
-      if (!litres || litres <= 0) return toast("Enter valid litres", true);
-      body.litres_per_zone = litres;
+  // Per-Zone Run Builder events
+  byId("plan-fert-select").addEventListener("change", () => {
+    syncSelectedFertUnit();
+    const hasFert = Boolean(byId("plan-fert-select").value);
+    if (hasFert) {
+      state.planItems.forEach((it) => {
+        if (!it.fert_target || it.fert_target <= 0) it.fert_target = 3.0;
+      });
     }
-    try {
-      await api("/api/control/run", { method: "POST", body });
-      toast(`Started irrigation on Z${zones.join(", Z")}`);
-      switchTab("now");
-      await refreshStatus();
-    } catch (err) {
-      toast(err.message, true);
+    renderPlanBuilder();
+  });
+  byId("plan-fert-unit").addEventListener("change", renderPlanBuilder);
+
+  byId("btn-plan-copy-first").addEventListener("click", () => {
+    if (state.planItems.length < 2) return toast("Add at least 2 zones to copy settings", true);
+    const src = state.planItems[0];
+    for (let i = 1; i < state.planItems.length; i++) {
+      state.planItems[i].water_mode = src.water_mode;
+      state.planItems[i].water_litres = src.water_litres;
+      state.planItems[i].water_minutes = src.water_minutes;
+      state.planItems[i].fert_target = src.fert_target;
     }
+    renderPlanBuilder();
+    toast(`Copied Zone ${src.zone} settings to all added zones`);
   });
 
-  // Fertigation form helpers
-  byId("fert-type-select").addEventListener("change", syncSelectedFertUnit);
-  byId("fert-water-mode").addEventListener("change", () => {
-    const isTime = byId("fert-water-mode").value === "time";
-    byId("fert-water-litres-wrap").classList.toggle("hidden", isTime);
-    byId("fert-water-min-wrap").classList.toggle("hidden", !isTime);
+  byId("btn-plan-clear").addEventListener("click", () => {
+    state.planItems = [];
+    renderPlanBuilder();
   });
 
-  byId("btn-start-fert").addEventListener("click", async () => {
-    const zones = Array.from(state.fertZones).sort((a, b) => a - b);
-    const ftype = byId("fert-type-select").value;
-    const unit = byId("fert-unit-select").value;
-    const amt = Number(byId("fert-kg-input").value);
-    const perZone = byId("fert-scope-select").value === "per_zone";
-    const waterMode = byId("fert-water-mode").value;
-    const waterL = Number(byId("fert-water-input").value || 0);
-    const waterMin = Number(byId("fert-water-min-input").value || 0);
-    const maxMin = Number(byId("fert-maxmin-input").value || 20);
-    const notes = byId("fert-notes-input").value.trim();
+  byId("btn-start-plan").addEventListener("click", async () => {
+    if (state.planItems.length === 0) return toast("Add at least one zone first", true);
+    const ftype = byId("plan-fert-select").value || null;
+    const unit = byId("plan-fert-unit").value || "kg";
+    const maxMin = Number(byId("plan-fert-maxmin").value || 25);
+    const notes = byId("plan-notes-input").value.trim();
 
-    if (zones.length === 0) return toast("Select at least one zone", true);
-    if (!ftype) return toast("Select a fertiliser type", true);
-    if (!amt || amt <= 0) return toast("Enter valid dose amount", true);
+    const items = state.planItems.map((it) => ({
+      zone: it.zone,
+      water_mode: it.water_mode,
+      water_litres: it.water_mode === "litres" ? Number(it.water_litres || 0) : null,
+      water_minutes: it.water_mode === "time" ? Number(it.water_minutes || 0) : null,
+      fert_target: ftype ? Number(it.fert_target || 0) : 0
+    }));
+
     try {
-      await api("/api/control/fertigate", {
+      await api("/api/control/run-plan", {
         method: "POST",
         body: {
-          zones,
+          items,
           fertiliser_type: ftype,
-          target_kg: amt,
-          unit,
-          per_zone: perZone,
-          water_mode: waterMode,
-          water_litres: waterL,
-          water_minutes: waterMode === "time" ? waterMin : null,
+          fert_unit: unit,
           max_minutes: maxMin,
           source: "app",
           notes
         }
       });
-      byId("fert-notes-input").value = "";
-      toast(`Fertigation started: ${amt} ${unit}${perZone ? "/zone" : " total"} ${ftype}`);
+      byId("plan-notes-input").value = "";
+      toast(`Started run across ${items.map((i) => "Z" + i.zone).join(", ")}`);
       switchTab("now");
       await refreshStatus();
     } catch (err) {

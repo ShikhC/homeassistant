@@ -227,11 +227,12 @@ function renderFarmMap(container, farm, user, onSelectZone, onSelectPumpRoom) {
       // Zone IS targeted in the current active cycle: render clipped moving water!
       const isDone = rz.status === "done";
       const isQueued = rz.status === "queued";
+      const zoneHasFert = Boolean(isFert && Number(rz.fert_target || 0) > 0);
       const pct = isDone ? 100 : isQueued ? 0 : Math.max(0, Math.min(100, Number(rz.progress_pct || 0)));
       const fillFrac = isDone ? 1.05 : isQueued ? 0.11 : 0.11 + 0.89 * (pct / 100);
-      const waterGrad = isFert ? "url(#water-grad-fert)" : "url(#water-grad-clean)";
-      const backWaveCol = isFert ? "rgba(251, 191, 36, 0.34)" : "rgba(125, 211, 252, 0.38)";
-      const borderCol = isDone ? "#34d399" : isQueued ? "#64748b" : isFert ? "#2dd4bf" : "#38bdf8";
+      const waterGrad = zoneHasFert ? "url(#water-grad-fert)" : "url(#water-grad-clean)";
+      const backWaveCol = zoneHasFert ? "rgba(251, 191, 36, 0.34)" : "rgba(125, 211, 252, 0.38)";
+      const borderCol = isDone ? "#34d399" : isQueued ? "#64748b" : zoneHasFert ? "#2dd4bf" : "#38bdf8";
 
       for (const s of geo.strips) {
         const span = s.maxY - s.minY;
@@ -258,10 +259,10 @@ function renderFarmMap(container, farm, user, onSelectZone, onSelectPumpRoom) {
 
       // Zone overlay text for active cycle
       const subText = isDone
-        ? (isFert ? `✓ ${Number(rz.fert_target || 0).toFixed(1)}${rz.fert_unit || "kg"}` : "✓ Full")
+        ? (zoneHasFert ? `✓ ${Number(rz.fert_target || 0).toFixed(1)}${rz.fert_unit || "kg"}` : "✓ Full")
         : isQueued
-          ? "Queued"
-          : (isFert && rz.fert_target > 0
+          ? (zoneHasFert ? `Queued · ${Number(rz.fert_target).toFixed(1)}${rz.fert_unit || "kg"}` : "Queued")
+          : (zoneHasFert
               ? `${Number(rz.fert_done || 0).toFixed(1)}/${Number(rz.fert_target || 0).toFixed(1)}${rz.fert_unit || "kg"}`
               : `${Math.round(pct)}%`);
 

@@ -63,6 +63,24 @@ class FertigateReq(BaseModel):
     notes: str = Field(default="", max_length=300)
 
 
+class RunPlanZoneItemReq(BaseModel):
+    zone: int = Field(ge=1, le=6)
+    water_mode: str = Field(default="litres", pattern="^(litres|time)$")
+    water_litres: float | None = Field(default=None, ge=0, le=50000)
+    water_minutes: float | None = Field(default=None, ge=0, le=360)
+    fert_target: float = Field(default=0.0, ge=0, le=500)
+
+
+class RunPlanReq(BaseModel):
+    """Unified per-zone irrigation & optional single-nutrient fertigation plan."""
+    items: list[RunPlanZoneItemReq] = Field(min_length=1, max_length=6)
+    fertiliser_type: str | None = Field(default=None, max_length=80)
+    fert_unit: str = Field(default="kg", pattern="^(kg|L|l)$")
+    max_minutes: int = Field(default=20, ge=1, le=120)
+    source: str = Field(default="app", pattern="^(app|tough|ha)$")
+    notes: str = Field(default="", max_length=300)
+
+
 class SoilSpotCheckReq(BaseModel):
     zone: int = Field(ge=1, le=6)
     moisture_pct: float | None = Field(default=None, ge=0, le=100)
@@ -423,6 +441,113 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"Zones {clean}, {body.fertiliser_type}, {total_fert} {unit} ({fert_per_zone} {unit}/zone, {body.source})",
         )
         return {"ok": True, "record": record, "run": run, "bridge": res}
+
+    @app.post("/api/control/run-plan")
+    async def run_plan(
+        body: RunPlanReq,
+        user: dict[str, Any] = Depends(require_roles("admin", "controller", "caretaker")),
+    ) -> dict[str, Any]:
+        """Start a per-zone custom run (different water/time & dose per zone, at most 1 nutrient per run)."""
+        seen: set[int] = set()
+        ordered_items: list[RunPlanZoneItemReq] = []
+        for it in body.items:
+            if it.zone in seen:
+                raise HTTPException(status_code=400, detail=f"Duplicate zone {it.zone} in run plan")
+            seen.add(it.zone)
+            ordered_items.append(it)
+        ensure_zones_allowed(user, sorted(seen))
+
+        ftype = (body.fertiliser_type or "").strip()
+        unit = "L" if body.fert_unit.upper() == "L" else "kg"
+
+        litres_vec = [0.0] * 6
+        zone_rows: list[dict[str, Any]] = []
+        fert_zones: list[int] = []
+        total_fert = 0.0
+        total_water = 0.0
+        max_parallel = int(bridge._snapshot.get("safety", {}).get("zones_at_once") or 1)
+
+        for idx, it in enumerate(ordered_items):
+            flow_m3h = bridge.zone_expected_flow_m3h(it.zone)
+            if it.water_mode == "time":
+                if not it.water_minutes or it.water_minutes <= 0:
+                    raise HTTPException(status_code=400, detail=f"Zone {it.zone}: water_minutes must be > 0")
+                w_min = float(it.water_minutes)
+                w_l = round((w_min / 60.0) * flow_m3h * 1000.0, 1)
+            else:
+                if not it.water_litres or it.water_litres <= 0:
+                    raise HTTPException(status_code=400, detail=f"Zone {it.zone}: water_litres must be > 0")
+                w_l = float(it.water_litres)
+                w_min = round((w_l / max(flow_m3h * 1000.0, 1.0)) * 60.0, 1)
+
+            f_tgt = float(it.fert_target or 0.0) if ftype else 0.0
+            if f_tgt > 0:
+                fert_zones.append(it.zone)
+                total_fert = round(total_fert + f_tgt, 2)
+
+            litres_vec[it.zone - 1] = w_l
+            total_water = round(total_water + w_l, 1)
+            zone_rows.append({
+                "zone": it.zone,
+                "water_mode": it.water_mode,
+                "water_target_l": w_l,
+                "water_done_l": 0.0,
+                "time_target_min": w_min,
+                "time_done_min": 0.0,
+                "fert_target": f_tgt,
+                "fert_done": 0.0,
+                "fert_unit": unit,
+                "status": "in_progress" if idx < max_parallel else "queued",
+            })
+
+        if ftype and total_fert <= 0:
+            raise HTTPException(status_code=400, detail="Enter a dose > 0 for at least one zone or choose 'None (Water only)'")
+
+        res = await bridge.call_service("esphome", "irrigation_run_zones", {"litres": litres_vec})
+
+        fert_record = None
+        has_fert = bool(ftype and total_fert > 0)
+        if has_fert:
+            bridge.capture_fert_baseline()
+            await bridge.call_service(
+                "esphome",
+                "irrigation_dose",
+                {"kg": total_fert, "max_s": body.max_minutes * 60},
+            )
+            fert_record = db.log_fertigation(
+                zones=fert_zones,
+                fertiliser_type=ftype,
+                target_kg=total_fert,
+                actual_kg=total_fert if cfg.demo_mode else None,
+                water_litres=total_water,
+                triggered_by=user["real_username"],
+                source=body.source,
+                status="started",
+                notes=body.notes,
+                unit=unit,
+            )
+
+        run_mode = "time" if all(r["water_mode"] == "time" for r in zone_rows) else "litres"
+        run = db.create_run(
+            mode=run_mode,
+            zone_items=zone_rows,
+            triggered_by=user["real_username"],
+            source=body.source,
+            has_fertigation=has_fert,
+            fertiliser_type=ftype if has_fert else "",
+            fert_unit=unit,
+            fertigation_log_id=fert_record["id"] if fert_record else None,
+            notes=body.notes,
+        )
+
+        summary_parts = []
+        for r in zone_rows:
+            w_desc = f"{r['time_target_min']:.0f}m" if r["water_mode"] == "time" else f"{r['water_target_l']:.0f}L"
+            f_desc = f"+{r['fert_target']}{unit}" if r["fert_target"] > 0 else ""
+            summary_parts.append(f"Z{r['zone']}:{w_desc}{f_desc}")
+        audit_detail = f"{ftype + ' ' if has_fert else 'Water '}[{', '.join(summary_parts)}]"
+        db.log_audit(user["real_username"], user["role"], "run_plan", audit_detail)
+        return {"ok": True, "run": run, "record": fert_record, "bridge": res}
 
     @app.post("/api/control/soil-spot-check")
     async def soil_spot_check(

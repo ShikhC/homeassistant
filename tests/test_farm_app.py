@@ -277,6 +277,64 @@ def test_weather_forecast_sky_scene_classification():
     assert classify_sky_scene("sunny", [{"condition": "sunny", "precipitation": 0.0}], 27.0, 11) == "sunny"
 
 
+def test_per_zone_run_plan_mixed_water_modes_and_single_nutrient(client: TestClient):
+    admin_hdr = _login(client, "admin", "adminpassword")
+
+    # Viewer cannot submit a run-plan
+    client.post(
+        "/api/users",
+        headers=admin_hdr,
+        json={"username": "v2", "display_name": "V2", "role": "viewer", "password": "password123", "allowed_zones": [1, 2]},
+    )
+    v_hdr = _login(client, "v2", "password123")
+    assert client.post(
+        "/api/control/run-plan",
+        headers=v_hdr,
+        json={"items": [{"zone": 1, "water_mode": "litres", "water_litres": 1000}]},
+    ).status_code == 403
+
+    # Duplicate zone rejected
+    assert client.post(
+        "/api/control/run-plan",
+        headers=admin_hdr,
+        json={
+            "items": [
+                {"zone": 1, "water_mode": "litres", "water_litres": 1000},
+                {"zone": 1, "water_mode": "litres", "water_litres": 2000},
+            ]
+        },
+    ).status_code == 400
+
+    # Mixed run: Z1 (2500L + 5kg NPK), Z4 (12 min + 3kg NPK), Z6 (1800L water-only, 0kg)
+    r = client.post(
+        "/api/control/run-plan",
+        headers=admin_hdr,
+        json={
+            "fertiliser_type": "NPK 19-19-19",
+            "fert_unit": "kg",
+            "max_minutes": 25,
+            "notes": "Per-zone custom run",
+            "items": [
+                {"zone": 1, "water_mode": "litres", "water_litres": 2500, "fert_target": 5.0},
+                {"zone": 4, "water_mode": "time", "water_minutes": 12, "fert_target": 3.0},
+                {"zone": 6, "water_mode": "litres", "water_litres": 1800, "fert_target": 0.0},
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    st = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    ar = st["active_run"]
+    assert ar["has_fertigation"] is True
+    assert ar["fertiliser_type"] == "NPK 19-19-19"
+    assert ar["total_fert_target"] == pytest.approx(8.0, abs=0.01)
+    by_z = {z["zone"]: z for z in ar["zones"]}
+    assert by_z[1]["water_mode"] == "litres" and by_z[1]["water_target_l"] == 2500.0 and by_z[1]["fert_target"] == 5.0
+    assert by_z[4]["water_mode"] == "time" and by_z[4]["time_target_min"] == 12.0 and by_z[4]["fert_target"] == 3.0
+    assert by_z[6]["water_mode"] == "litres" and by_z[6]["water_target_l"] == 1800.0 and by_z[6]["fert_target"] == 0.0
+    # Fertigation ledger only includes zones that actually received fertiliser (1 & 4, not 6!)
+    assert r.json()["record"]["zones"] == [1, 4]
+
+
 def test_user_disable_and_password_change(client: TestClient):
     admin_hdr = _login(client, "admin", "adminpassword")
     created = client.post(
