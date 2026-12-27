@@ -334,6 +334,40 @@ def test_per_zone_run_plan_mixed_water_modes_and_single_nutrient(client: TestCli
     # Fertigation ledger only includes zones that actually received fertiliser (1 & 4, not 6!)
     assert r.json()["record"]["zones"] == [1, 4]
 
+    # Subzone split test: Z2a alone + Z4a & Z4b separately; reject overlapping Z4 both + Z4a
+    assert client.post(
+        "/api/control/run-plan",
+        headers=admin_hdr,
+        json={
+            "items": [
+                {"zone": 4, "subzone": "both", "water_mode": "litres", "water_litres": 2000},
+                {"zone": 4, "subzone": "a", "water_mode": "litres", "water_litres": 1000},
+            ]
+        },
+    ).status_code == 400
+
+    r_sub = client.post(
+        "/api/control/run-plan",
+        headers=admin_hdr,
+        json={
+            "fertiliser_type": "SOP 0-0-50",
+            "fert_unit": "kg",
+            "items": [
+                {"zone": 2, "subzone": "a", "water_mode": "litres", "water_litres": 1000, "fert_target": 2.0},
+                {"zone": 4, "subzone": "a", "water_mode": "time", "water_minutes": 10, "fert_target": 1.5},
+                {"zone": 4, "subzone": "b", "water_mode": "litres", "water_litres": 900, "fert_target": 0.0},
+            ],
+        },
+    )
+    assert r_sub.status_code == 200, r_sub.text
+    st_sub = client.get("/api/status", headers=admin_hdr).json()["farm"]
+    sub_items = {(z["zone"], z["subzone"]): z for z in st_sub["active_run"]["zones"]}
+    assert (2, "a") in sub_items and (4, "a") in sub_items and (4, "b") in sub_items
+    assert sub_items[(2, "a")]["fert_target"] == 2.0
+    assert sub_items[(4, "b")]["fert_target"] == 0.0
+    # Half-zone expected flow (10.9 m3/h) for 10 min -> ~1816.7 L (not whole-zone 3633 L!)
+    assert sub_items[(4, "a")]["water_target_l"] == pytest.approx(1816.7, abs=5.0)
+
 
 def test_user_disable_and_password_change(client: TestClient):
     admin_hdr = _login(client, "admin", "adminpassword")

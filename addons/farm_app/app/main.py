@@ -65,6 +65,7 @@ class FertigateReq(BaseModel):
 
 class RunPlanZoneItemReq(BaseModel):
     zone: int = Field(ge=1, le=6)
+    subzone: str = Field(default="both", pattern="^(both|a|b)$")
     water_mode: str = Field(default="litres", pattern="^(litres|time)$")
     water_litres: float | None = Field(default=None, ge=0, le=50000)
     water_minutes: float | None = Field(default=None, ge=0, le=360)
@@ -72,8 +73,8 @@ class RunPlanZoneItemReq(BaseModel):
 
 
 class RunPlanReq(BaseModel):
-    """Unified per-zone irrigation & optional single-nutrient fertigation plan."""
-    items: list[RunPlanZoneItemReq] = Field(min_length=1, max_length=6)
+    """Unified per-zone / per-subzone irrigation & optional single-nutrient fertigation plan."""
+    items: list[RunPlanZoneItemReq] = Field(min_length=1, max_length=12)
     fertiliser_type: str | None = Field(default=None, max_length=80)
     fert_unit: str = Field(default="kg", pattern="^(kg|L|l)$")
     max_minutes: int = Field(default=20, ge=1, le=120)
@@ -447,48 +448,71 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         body: RunPlanReq,
         user: dict[str, Any] = Depends(require_roles("admin", "controller", "caretaker")),
     ) -> dict[str, Any]:
-        """Start a per-zone custom run (different water/time & dose per zone, at most 1 nutrient per run)."""
-        seen: set[int] = set()
+        """Start a per-zone / per-subzone custom run (at most 1 nutrient per run)."""
+        used_valves: set[tuple[int, str]] = set()
+        used_zones: set[int] = set()
         ordered_items: list[RunPlanZoneItemReq] = []
         for it in body.items:
-            if it.zone in seen:
-                raise HTTPException(status_code=400, detail=f"Duplicate zone {it.zone} in run plan")
-            seen.add(it.zone)
+            sub = it.subzone.lower()
+            slots = [(it.zone, "a"), (it.zone, "b")] if sub == "both" else [(it.zone, sub)]
+            for s in slots:
+                if s in used_valves:
+                    raise HTTPException(status_code=400, detail=f"Overlapping/duplicate target Zone {s[0]}{s[1]} in run plan")
+                used_valves.add(s)
+            used_zones.add(it.zone)
             ordered_items.append(it)
-        ensure_zones_allowed(user, sorted(seen))
+        ensure_zones_allowed(user, sorted(used_zones))
 
         ftype = (body.fertiliser_type or "").strip()
         unit = "L" if body.fert_unit.upper() == "L" else "kg"
 
-        litres_vec = [0.0] * 6
+        litres_6 = [0.0] * 6
+        litres_12 = [0.0] * 12
+        any_subzone_split = any(it.subzone != "both" for it in ordered_items)
         zone_rows: list[dict[str, Any]] = []
         fert_zones: list[int] = []
         total_fert = 0.0
         total_water = 0.0
-        max_parallel = int(bridge._snapshot.get("safety", {}).get("zones_at_once") or 1)
+        max_valves = int(bridge._snapshot.get("safety", {}).get("zones_at_once") or 1) * 2
+        opened_valves = 0
 
-        for idx, it in enumerate(ordered_items):
-            flow_m3h = bridge.zone_expected_flow_m3h(it.zone)
+        for it in ordered_items:
+            sub = it.subzone.lower()
+            base_flow_m3h = bridge.zone_expected_flow_m3h(it.zone)
+            eff_flow_m3h = base_flow_m3h * (0.5 if sub in ("a", "b") else 1.0)
             if it.water_mode == "time":
                 if not it.water_minutes or it.water_minutes <= 0:
-                    raise HTTPException(status_code=400, detail=f"Zone {it.zone}: water_minutes must be > 0")
+                    raise HTTPException(status_code=400, detail=f"Zone {it.zone}{'' if sub == 'both' else sub}: water_minutes must be > 0")
                 w_min = float(it.water_minutes)
-                w_l = round((w_min / 60.0) * flow_m3h * 1000.0, 1)
+                w_l = round((w_min / 60.0) * eff_flow_m3h * 1000.0, 1)
             else:
                 if not it.water_litres or it.water_litres <= 0:
-                    raise HTTPException(status_code=400, detail=f"Zone {it.zone}: water_litres must be > 0")
+                    raise HTTPException(status_code=400, detail=f"Zone {it.zone}{'' if sub == 'both' else sub}: water_litres must be > 0")
                 w_l = float(it.water_litres)
-                w_min = round((w_l / max(flow_m3h * 1000.0, 1.0)) * 60.0, 1)
+                w_min = round((w_l / max(eff_flow_m3h * 1000.0, 1.0)) * 60.0, 1)
 
             f_tgt = float(it.fert_target or 0.0) if ftype else 0.0
             if f_tgt > 0:
-                fert_zones.append(it.zone)
+                if it.zone not in fert_zones:
+                    fert_zones.append(it.zone)
                 total_fert = round(total_fert + f_tgt, 2)
 
-            litres_vec[it.zone - 1] = w_l
+            v_need = 2 if sub == "both" else 1
+            if sub == "a":
+                litres_12[(it.zone - 1) * 2] = w_l
+            elif sub == "b":
+                litres_12[(it.zone - 1) * 2 + 1] = w_l
+            else:
+                litres_6[it.zone - 1] = w_l
+                litres_12[(it.zone - 1) * 2] = round(w_l * 0.5, 1)
+                litres_12[(it.zone - 1) * 2 + 1] = round(w_l * 0.5, 1)
+
             total_water = round(total_water + w_l, 1)
+            in_first_group = opened_valves < max_valves
+            opened_valves += v_need
             zone_rows.append({
                 "zone": it.zone,
+                "subzone": sub,
                 "water_mode": it.water_mode,
                 "water_target_l": w_l,
                 "water_done_l": 0.0,
@@ -497,13 +521,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "fert_target": f_tgt,
                 "fert_done": 0.0,
                 "fert_unit": unit,
-                "status": "in_progress" if idx < max_parallel else "queued",
+                "status": "in_progress" if in_first_group else "queued",
             })
 
         if ftype and total_fert <= 0:
             raise HTTPException(status_code=400, detail="Enter a dose > 0 for at least one zone or choose 'None (Water only)'")
 
-        res = await bridge.call_service("esphome", "irrigation_run_zones", {"litres": litres_vec})
+        if any_subzone_split:
+            res = await bridge.call_service("esphome", "irrigation_run_subzones", {"litres": litres_12})
+        else:
+            res = await bridge.call_service("esphome", "irrigation_run_zones", {"litres": litres_6})
 
         fert_record = None
         has_fert = bool(ftype and total_fert > 0)
@@ -515,7 +542,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 {"kg": total_fert, "max_s": body.max_minutes * 60},
             )
             fert_record = db.log_fertigation(
-                zones=fert_zones,
+                zones=sorted(fert_zones),
                 fertiliser_type=ftype,
                 target_kg=total_fert,
                 actual_kg=total_fert if cfg.demo_mode else None,
@@ -542,9 +569,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         summary_parts = []
         for r in zone_rows:
+            z_tag = f"Z{r['zone']}{'' if r['subzone'] == 'both' else r['subzone']}"
             w_desc = f"{r['time_target_min']:.0f}m" if r["water_mode"] == "time" else f"{r['water_target_l']:.0f}L"
             f_desc = f"+{r['fert_target']}{unit}" if r["fert_target"] > 0 else ""
-            summary_parts.append(f"Z{r['zone']}:{w_desc}{f_desc}")
+            summary_parts.append(f"{z_tag}:{w_desc}{f_desc}")
         audit_detail = f"{ftype + ' ' if has_fert else 'Water '}[{', '.join(summary_parts)}]"
         db.log_audit(user["real_username"], user["role"], "run_plan", audit_detail)
         return {"ok": True, "run": run, "record": fert_record, "bridge": res}

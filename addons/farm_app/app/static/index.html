@@ -136,8 +136,11 @@
         <!-- Living Surveyed Farm Map -->
         <div class="card">
           <h2>
-            <span>Farm Map</span>
-            <span id="map-subtitle" class="muted" style="font-weight:500">Tap any zone for details</span>
+            <span>Farm Map <span id="map-subtitle" class="muted" style="font-weight:500;font-size:0.78rem;margin-left:4px"></span></span>
+            <div class="seg-group" id="map-subzone-seg" style="margin:0">
+              <button type="button" class="seg-btn active" data-sub="false" style="padding:4px 8px;font-size:0.72rem">6 Zones</button>
+              <button type="button" class="seg-btn" data-sub="true" style="padding:4px 8px;font-size:0.72rem">12 Subzones</button>
+            </div>
           </h2>
           <div id="farm-map-container" class="farm-map-wrap"></div>
           <div class="map-legend">

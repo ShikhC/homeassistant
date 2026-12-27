@@ -15,6 +15,8 @@
 namespace irr {
 
 constexpr int NZ = 6;
+constexpr int NSUB = 2;             // a (road-side / SE for Z1) and b (far half / NW for Z1)
+constexpr int NVALVES = NZ * NSUB;  // 12 subzone valves: 0=Z1a, 1=Z1b, ..., 10=Z6a, 11=Z6b
 
 enum class State : uint8_t { IDLE, OPENING, PRESTART, RUNNING, STOPPING, WAIT_GRID };
 
@@ -145,7 +147,8 @@ struct Inputs {
 
 struct Outputs {
   bool pump = false;
-  std::array<bool, NZ> zone{};
+  std::array<bool, NZ> zone{};          // true if either a or b subzone of zone is open
+  std::array<bool, NVALVES> subzone{};  // 12 individual valves: [Z1a, Z1b, Z2a, Z2b, ..., Z6a, Z6b]
   bool fert = false;
 };
 
@@ -157,24 +160,48 @@ class Controller {
  public:
   Settings s;
 
-  // Queue a run: litres per zone, 0 for zones not wanted. Rejected while a
-  // fault is latched, when AUTO is not selected, or when nothing is asked.
+  // Queue a whole-zone run: litres per zone (0..5), split equally across subzones a and b.
+  // Rejected while a fault is latched, when AUTO is not selected, or when nothing is asked.
   bool run(const std::array<float, NZ> &litres, const Inputs &in) {
+    std::array<float, NVALVES> sub{};
+    for (int z = 0; z < NZ; z++) {
+      if (litres[z] < 0) return reject("negative litres");
+      sub[z * NSUB] = litres[z] * 0.5f;
+      sub[z * NSUB + 1] = litres[z] * 0.5f;
+    }
+    return run_subzones(sub, in);
+  }
+
+  // Queue a per-subzone run: 12 litres values [Z1a, Z1b, Z2a, Z2b, ..., Z6a, Z6b].
+  bool run_subzones(const std::array<float, NVALVES> &litres_12, const Inputs &in) {
     if (!fault_.empty()) return reject("fault latched: clear it first");
     if (!in.auto_sel) return reject("selector is not in AUTO");
     bool any = false;
-    for (int z = 0; z < NZ; z++) {
-      if (litres[z] < 0) return reject("negative litres");
-      owed_[z] += litres[z];
-      any |= litres[z] > 0;
+    for (int v = 0; v < NVALVES; v++) {
+      if (litres_12[v] < 0) return reject("negative litres");
+      any |= litres_12[v] > 0;
     }
     if (!any) return reject("no litres requested");
+    for (int v = 0; v < NVALVES; v++) owed_v_[v] += litres_12[v];
     if (state_ == State::IDLE) begin_group(in);
     return true;
   }
 
+  // Queue a single zone with subzone mask: 1 = a only, 2 = b only, 3 = both (split 50/50).
+  bool run_subzone(int zone_1_to_6, int sub_mask, float litres, const Inputs &in) {
+    if (zone_1_to_6 < 1 || zone_1_to_6 > NZ) return reject("zone must be 1-6");
+    if (sub_mask < 1 || sub_mask > 3) return reject("subzone mask must be 1 (a), 2 (b), or 3 (both)");
+    if (litres <= 0) return reject("no litres requested");
+    std::array<float, NVALVES> sub{};
+    int base = (zone_1_to_6 - 1) * NSUB;
+    if (sub_mask == 1) sub[base] = litres;
+    else if (sub_mask == 2) sub[base + 1] = litres;
+    else { sub[base] = litres * 0.5f; sub[base + 1] = litres * 0.5f; }
+    return run_subzones(sub, in);
+  }
+
   void stop_all(const Inputs &in) {
-    for (auto &o : owed_) o = 0;
+    for (auto &o : owed_v_) o = 0;
     if (state_ == State::WAIT_GRID) { enter(State::IDLE, in.now_ms); return; }
     if (state_ != State::IDLE && state_ != State::STOPPING) begin_stop(in.now_ms);
     event("stopped by command");
@@ -215,7 +242,9 @@ class Controller {
       case State::OPENING:
         if (!in.grid_ok) { pause_for_grid(now); break; }
         if (opened_ < static_cast<int>(group_.size()) && now - t_ >= s.open_gap_ms * (opened_ == 0 ? 0 : 1)) {
-          valve_[group_[opened_]] = true;
+          const auto &slot = group_[opened_];
+          if (slot.mask & 1) valve_v_[slot.z * NSUB] = true;
+          if (slot.mask & 2) valve_v_[slot.z * NSUB + 1] = true;
           opened_++;
           t_ = now;
         }
@@ -241,10 +270,10 @@ class Controller {
 
       case State::STOPPING:
         if (now - t_ >= s.close_delay_ms) {
-          for (auto &v : valve_) v = false;
+          for (auto &v : valve_v_) v = false;
           group_.clear();
           bool more = false;
-          for (auto o : owed_) more |= o > 0.5f;
+          for (auto o : owed_v_) more |= o > 0.5f;
           if (!fault_.empty() || !more) {
             paused_ = false;
             enter(State::IDLE, now);
@@ -286,7 +315,10 @@ class Controller {
 
     Outputs out;
     out.pump = pump_;
-    out.zone = valve_;
+    out.subzone = valve_v_;
+    for (int z = 0; z < NZ; z++) {
+      out.zone[z] = valve_v_[z * NSUB] || valve_v_[z * NSUB + 1];
+    }
     out.fert = dose_on_ && pump_ && state_ == State::RUNNING;
     return out;
   }
@@ -307,7 +339,12 @@ class Controller {
   const std::string &fault() const { return fault_; }
   int fault_code() const { return fault_code_; }
   const std::string &last_error() const { return error_; }
-  const std::array<float, NZ> &owed() const { return owed_; }
+  std::array<float, NZ> owed() const {
+    std::array<float, NZ> totals{};
+    for (int z = 0; z < NZ; z++) totals[z] = owed_v_[z * NSUB] + owed_v_[z * NSUB + 1];
+    return totals;
+  }
+  const std::array<float, NVALVES> &owed_subzones() const { return owed_v_; }
   bool dosing() const { return dose_on_; }
   float dose_target_kg() const { return dose_on_ ? dose_kg_ : NAN; }
   float dose_start_kg() const { return dose_on_ ? dose_start_kg_ : NAN; }
@@ -319,11 +356,16 @@ class Controller {
   }
 
  private:
+  struct GroupSlot {
+    int z = 0;      // 0..5
+    int mask = 0;   // bit 0 = a, bit 1 = b
+  };
+
   State state_ = State::IDLE;
   uint32_t t_ = 0;
-  std::array<float, NZ> owed_{};
-  std::array<bool, NZ> valve_{};
-  std::vector<int> group_;
+  std::array<float, NVALVES> owed_v_{};
+  std::array<bool, NVALVES> valve_v_{};
+  std::vector<GroupSlot> group_;
   int opened_ = 0;
   bool pump_ = false;
   uint32_t pump_on_at_ = 0;
@@ -343,23 +385,39 @@ class Controller {
   void event(const std::string &e) { events_.push_back(e); }
   void enter(State st, uint32_t now) { state_ = st; t_ = now; }
 
+  // Subzone expected flow is half the zone's commissioned flow (spec §5.4).
+  float subzone_flow(int v) const { return s.zone_flow_m3h[v / NSUB] * 0.5f; }
+
   float expected_flow() const {
     float f = 0;
-    for (int z : group_) if (valve_[z]) f += s.zone_flow_m3h[z];
+    for (int v = 0; v < NVALVES; v++) if (valve_v_[v]) f += subzone_flow(v);
     return f;
   }
 
   std::string group_text() const {
     std::string t;
-    for (int z : group_) { if (!t.empty()) t += ", "; t += std::to_string(z + 1); }
+    for (const auto &slot : group_) {
+      if (!t.empty()) t += ", ";
+      t += std::to_string(slot.z + 1);
+      if (slot.mask == 1) t += "a";
+      else if (slot.mask == 2) t += "b";
+    }
     return t;
   }
 
   void begin_group(const Inputs &in) {
     group_.clear();
-    int limit = s.max_zones < 1 ? 1 : (s.max_zones > 3 ? 3 : s.max_zones);
-    for (int z = 0; z < NZ && static_cast<int>(group_.size()) < limit; z++)
-      if (owed_[z] > 0.5f) group_.push_back(z);
+    // Up to max_zones*2 subzone valves open at once (spec §5.4: 2 whole zones = 4 valves).
+    int max_valves = (s.max_zones < 1 ? 1 : (s.max_zones > 3 ? 3 : s.max_zones)) * NSUB;
+    int used_valves = 0;
+    for (int z = 0; z < NZ && used_valves < max_valves; z++) {
+      bool want_a = owed_v_[z * NSUB] > 0.5f;
+      bool want_b = owed_v_[z * NSUB + 1] > 0.5f;
+      int mask = 0;
+      if (want_a && used_valves < max_valves) { mask |= 1; used_valves++; }
+      if (want_b && used_valves < max_valves) { mask |= 2; used_valves++; }
+      if (mask) group_.push_back({z, mask});
+    }
     if (group_.empty()) { enter(State::IDLE, in.now_ms); return; }
     if (!in.grid_ok) { enter(State::WAIT_GRID, in.now_ms); grid_since_ = 0; return; }
     opened_ = 0;
@@ -385,12 +443,12 @@ class Controller {
     fault_code_ = code;
     fault_ = fault_text(code);
     const std::string why = fault_;
-    for (auto &o : owed_) o = 0;
+    for (auto &o : owed_v_) o = 0;
     event("FAULT: " + why);
     begin_stop(now);
   }
 
-  // Split metered litres across the open zones by their expected flow
+  // Split metered litres across open subzone valves by their expected flow
   // (equally when unknown).
   void track_flow(const Inputs &in) {
     if (std::isnan(last_total_)) { last_total_ = in.total_l; return; }
@@ -399,22 +457,22 @@ class Controller {
     if (delta <= 0 || !pump_) return;
     float weight_sum = 0;
     int open_n = 0;
-    for (int z : group_) if (valve_[z]) { weight_sum += s.zone_flow_m3h[z]; open_n++; }
+    for (int v = 0; v < NVALVES; v++) if (valve_v_[v]) { weight_sum += subzone_flow(v); open_n++; }
     if (open_n == 0) return;
-    for (int z : group_) {
-      if (!valve_[z]) continue;
-      float share = weight_sum > 0 ? s.zone_flow_m3h[z] / weight_sum : 1.0f / open_n;
-      owed_[z] -= delta * share;
-      if (owed_[z] < 0) owed_[z] = 0;
+    for (int v = 0; v < NVALVES; v++) {
+      if (!valve_v_[v]) continue;
+      float share = weight_sum > 0 ? subzone_flow(v) / weight_sum : 1.0f / open_n;
+      owed_v_[v] -= delta * share;
+      if (owed_v_[v] < 0) owed_v_[v] = 0;
     }
   }
 
-  // A zone that has had its water closes; the last one stops the pump first.
+  // A subzone valve that has had its water closes; the last one stops the pump first.
   void close_finished_zones(uint32_t now) {
     int still_open = 0;
-    for (int z : group_) if (valve_[z] && owed_[z] > 0.5f) still_open++;
+    for (int v = 0; v < NVALVES; v++) if (valve_v_[v] && owed_v_[v] > 0.5f) still_open++;
     if (still_open == 0) { begin_stop(now); return; }
-    for (int z : group_) if (valve_[z] && owed_[z] <= 0.5f) valve_[z] = false;
+    for (int v = 0; v < NVALVES; v++) if (valve_v_[v] && owed_v_[v] <= 0.5f) valve_v_[v] = false;
   }
 
   bool start_check(const Inputs &in) {

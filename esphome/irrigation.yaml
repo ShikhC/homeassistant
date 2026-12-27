@@ -11,7 +11,8 @@ substitutions:
   name: irrigation
   pressure_checks: "true"   # irrigation-bench.yaml sets "false"
   litres_per_pulse: "10"    # water meter's pulse value; set from its label
-  analog_address: "1"       # Waveshare analog module (factory default)
+  analog_address: "1"       # Waveshare Modbus RTU Analog Input 8CH (factory default)
+  relay_address: "2"        # Waveshare Modbus RTU Relay 8CH (set address=2, linkage off)
 
 esphome:
   name: ${name}
@@ -64,7 +65,7 @@ api:
   encryption:
     key: !secret irrigation_api_key
   actions:
-    # litres per zone, zones 1..6; 0 for zones not wanted.
+    # litres per zone, zones 1..6; 0 for zones not wanted (runs both a & b subzones).
     - action: run_zones
       variables:
         litres: float[]
@@ -73,6 +74,28 @@ api:
             std::array<float, irr::NZ> l{};
             for (size_t i = 0; i < litres.size() && i < l.size(); i++) l[i] = litres[i];
             if (!irr::controller().run(l, irr::last_inputs())) id(t_last_error).publish_state(irr::controller().last_error());
+    # 12 individual subzone targets: [Z1a, Z1b, Z2a, Z2b, ..., Z6a, Z6b] (0.2 ha each).
+    - action: run_subzones
+      variables:
+        litres: float[]
+      then:
+        - lambda: |-
+            std::array<float, irr::NVALVES> l{};
+            for (size_t i = 0; i < litres.size() && i < l.size(); i++) l[i] = litres[i];
+            if (!irr::controller().run_subzones(l, irr::last_inputs())) id(t_last_error).publish_state(irr::controller().last_error());
+    # subzone: "a", "b", or "both"
+    - action: run_subzone
+      variables:
+        zone: int
+        subzone: string
+        litres: float
+      then:
+        - lambda: |-
+            int mask = 3;
+            if (subzone == "a" || subzone == "A") mask = 1;
+            else if (subzone == "b" || subzone == "B") mask = 2;
+            if (!irr::controller().run_subzone(zone, mask, litres, irr::last_inputs()))
+              id(t_last_error).publish_state(irr::controller().last_error());
     - action: run_zone
       variables:
         zone: int
@@ -160,6 +183,15 @@ switch:
   - {platform: gpio, id: r_zone6, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 6, mode: {output: true}}}
   - {platform: gpio, id: r_fert, internal: true, restore_mode: ALWAYS_OFF, pin: {pca9554: io_hub, number: 7, mode: {output: true}}}
 
+  # Subzone 'b' valves (Z1b..Z6b) on Waveshare Modbus RTU Relay 8CH (RS485 addr 2, coils 0..5).
+  # Coils 6 & 7 remain spare.
+  - {platform: modbus_controller, modbus_controller_id: rel8, id: r_zone1_b, internal: true, register_type: coil, address: 0x0000, bitmask: 1}
+  - {platform: modbus_controller, modbus_controller_id: rel8, id: r_zone2_b, internal: true, register_type: coil, address: 0x0001, bitmask: 1}
+  - {platform: modbus_controller, modbus_controller_id: rel8, id: r_zone3_b, internal: true, register_type: coil, address: 0x0002, bitmask: 1}
+  - {platform: modbus_controller, modbus_controller_id: rel8, id: r_zone4_b, internal: true, register_type: coil, address: 0x0003, bitmask: 1}
+  - {platform: modbus_controller, modbus_controller_id: rel8, id: r_zone5_b, internal: true, register_type: coil, address: 0x0004, bitmask: 1}
+  - {platform: modbus_controller, modbus_controller_id: rel8, id: r_zone6_b, internal: true, register_type: coil, address: 0x0005, bitmask: 1}
+
   - platform: template
     id: sw_auto_block
     name: Block automatic resume
@@ -216,12 +248,24 @@ binary_sensor:
     filters: [{delayed_on_off: 1s}]
 
   - {platform: template, id: bs_pump, name: Pump commanded, lambda: "return id(r_pump).state;"}
-  - {platform: template, id: bs_z1, name: Zone 1 valve, lambda: "return id(r_zone1).state;"}
-  - {platform: template, id: bs_z2, name: Zone 2 valve, lambda: "return id(r_zone2).state;"}
-  - {platform: template, id: bs_z3, name: Zone 3 valve, lambda: "return id(r_zone3).state;"}
-  - {platform: template, id: bs_z4, name: Zone 4 valve, lambda: "return id(r_zone4).state;"}
-  - {platform: template, id: bs_z5, name: Zone 5 valve, lambda: "return id(r_zone5).state;"}
-  - {platform: template, id: bs_z6, name: Zone 6 valve, lambda: "return id(r_zone6).state;"}
+  - {platform: template, id: bs_z1, name: Zone 1 valve, lambda: "return id(r_zone1).state || id(r_zone1_b).state;"}
+  - {platform: template, id: bs_z2, name: Zone 2 valve, lambda: "return id(r_zone2).state || id(r_zone2_b).state;"}
+  - {platform: template, id: bs_z3, name: Zone 3 valve, lambda: "return id(r_zone3).state || id(r_zone3_b).state;"}
+  - {platform: template, id: bs_z4, name: Zone 4 valve, lambda: "return id(r_zone4).state || id(r_zone4_b).state;"}
+  - {platform: template, id: bs_z5, name: Zone 5 valve, lambda: "return id(r_zone5).state || id(r_zone5_b).state;"}
+  - {platform: template, id: bs_z6, name: Zone 6 valve, lambda: "return id(r_zone6).state || id(r_zone6_b).state;"}
+  - {platform: template, id: bs_z1a, name: Zone 1a valve, lambda: "return id(r_zone1).state;"}
+  - {platform: template, id: bs_z1b, name: Zone 1b valve, lambda: "return id(r_zone1_b).state;"}
+  - {platform: template, id: bs_z2a, name: Zone 2a valve, lambda: "return id(r_zone2).state;"}
+  - {platform: template, id: bs_z2b, name: Zone 2b valve, lambda: "return id(r_zone2_b).state;"}
+  - {platform: template, id: bs_z3a, name: Zone 3a valve, lambda: "return id(r_zone3).state;"}
+  - {platform: template, id: bs_z3b, name: Zone 3b valve, lambda: "return id(r_zone3_b).state;"}
+  - {platform: template, id: bs_z4a, name: Zone 4a valve, lambda: "return id(r_zone4).state;"}
+  - {platform: template, id: bs_z4b, name: Zone 4b valve, lambda: "return id(r_zone4_b).state;"}
+  - {platform: template, id: bs_z5a, name: Zone 5a valve, lambda: "return id(r_zone5).state;"}
+  - {platform: template, id: bs_z5b, name: Zone 5b valve, lambda: "return id(r_zone5_b).state;"}
+  - {platform: template, id: bs_z6a, name: Zone 6a valve, lambda: "return id(r_zone6).state;"}
+  - {platform: template, id: bs_z6b, name: Zone 6b valve, lambda: "return id(r_zone6_b).state;"}
   - {platform: template, id: bs_fert, name: Fertigation valve, lambda: "return id(r_fert).state;"}
 
 # RS485 to the Waveshare analog module. Its RS485 default is 9600 8N1;
@@ -241,6 +285,10 @@ modbus_controller:
     modbus_id: mb
     address: ${analog_address}
     update_interval: 1s
+  - id: rel8
+    modbus_id: mb
+    address: ${relay_address}
+    update_interval: never
 
 sensor:
   - platform: modbus_controller
@@ -317,6 +365,18 @@ sensor:
   - {platform: template, id: owed_z4, name: Zone 4 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[3];"}
   - {platform: template, id: owed_z5, name: Zone 5 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[4];"}
   - {platform: template, id: owed_z6, name: Zone 6 water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed()[5];"}
+  - {platform: template, id: owed_z1a, name: Zone 1a water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[0];"}
+  - {platform: template, id: owed_z1b, name: Zone 1b water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[1];"}
+  - {platform: template, id: owed_z2a, name: Zone 2a water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[2];"}
+  - {platform: template, id: owed_z2b, name: Zone 2b water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[3];"}
+  - {platform: template, id: owed_z3a, name: Zone 3a water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[4];"}
+  - {platform: template, id: owed_z3b, name: Zone 3b water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[5];"}
+  - {platform: template, id: owed_z4a, name: Zone 4a water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[6];"}
+  - {platform: template, id: owed_z4b, name: Zone 4b water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[7];"}
+  - {platform: template, id: owed_z5a, name: Zone 5a water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[8];"}
+  - {platform: template, id: owed_z5b, name: Zone 5b water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[9];"}
+  - {platform: template, id: owed_z6a, name: Zone 6a water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[10];"}
+  - {platform: template, id: owed_z6b, name: Zone 6b water owed, unit_of_measurement: L, update_interval: 5s, lambda: "return irr::controller().owed_subzones()[11];"}
 
 # Settings, stored on the board. Owner/admin only: keep them off the
 # caretaker's dashboard.
@@ -384,9 +444,15 @@ interval:
             if (sw->state != on) { if (on) sw->turn_on(); else sw->turn_off(); }
           };
           set(id(r_pump), out.pump);
-          esphome::switch_::Switch *zones[irr::NZ] = {id(r_zone1), id(r_zone2), id(r_zone3),
-                                                      id(r_zone4), id(r_zone5), id(r_zone6)};
-          for (int i = 0; i < irr::NZ; i++) set(zones[i], out.zone[i]);
+          esphome::switch_::Switch *sub_relays[irr::NVALVES] = {
+              id(r_zone1), id(r_zone1_b),
+              id(r_zone2), id(r_zone2_b),
+              id(r_zone3), id(r_zone3_b),
+              id(r_zone4), id(r_zone4_b),
+              id(r_zone5), id(r_zone5_b),
+              id(r_zone6), id(r_zone6_b),
+          };
+          for (int i = 0; i < irr::NVALVES; i++) set(sub_relays[i], out.subzone[i]);
           set(id(r_fert), out.fert);
 
           std::string st = irr::state_name(c.state());

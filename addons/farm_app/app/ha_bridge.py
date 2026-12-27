@@ -158,7 +158,15 @@ class HABridge:
             "tank_kg": 86.4,
             "fert_valve": False,
             "zones": {
-                str(z): {"valve": False, "owed_l": 0.0, "expected_flow_m3h": DEFAULT_ZONE_FLOW_M3H}
+                str(z): {
+                    "valve": False,
+                    "valve_a": False,
+                    "valve_b": False,
+                    "owed_l": 0.0,
+                    "owed_a_l": 0.0,
+                    "owed_b_l": 0.0,
+                    "expected_flow_m3h": DEFAULT_ZONE_FLOW_M3H,
+                }
                 for z in ALL_ZONES
             },
             "soil": {
@@ -316,11 +324,20 @@ class HABridge:
         open_zones: list[int] = []
         for z in ALL_ZONES:
             is_open = _to_bool(st(f"binary_sensor.irrigation_zone_{z}_valve"))
-            if is_open:
+            va = _to_bool(st(f"binary_sensor.irrigation_zone_{z}a_valve", "on" if is_open else "off"))
+            vb = _to_bool(st(f"binary_sensor.irrigation_zone_{z}b_valve", "on" if is_open else "off"))
+            owed_tot = _to_float(st(f"sensor.irrigation_zone_{z}_water_owed"), 0.0) or 0.0
+            owed_a = _to_float(st(f"sensor.irrigation_zone_{z}a_water_owed"), owed_tot * 0.5) or 0.0
+            owed_b = _to_float(st(f"sensor.irrigation_zone_{z}b_water_owed"), owed_tot * 0.5) or 0.0
+            if is_open or va or vb:
                 open_zones.append(z)
             zones[str(z)] = {
-                "valve": is_open,
-                "owed_l": _to_float(st(f"sensor.irrigation_zone_{z}_water_owed"), 0.0),
+                "valve": is_open or va or vb,
+                "valve_a": va,
+                "valve_b": vb,
+                "owed_l": owed_tot,
+                "owed_a_l": owed_a,
+                "owed_b_l": owed_b,
                 "expected_flow_m3h": _to_float(st(f"number.irrigation_zone_{z}_expected_flow"), DEFAULT_ZONE_FLOW_M3H) or DEFAULT_ZONE_FLOW_M3H,
             }
 
@@ -474,9 +491,17 @@ class HABridge:
 
         for item in run["zones"]:
             z = int(item["zone"])
+            sub = str(item.get("subzone") or "both").lower()
             z_live = zones_snap.get(str(z), {})
-            is_open = bool(z_live.get("valve"))
-            owed_l = float(z_live.get("owed_l") or 0.0)
+            if sub == "a":
+                is_open = bool(z_live.get("valve_a", z_live.get("valve")))
+                owed_l = float(z_live.get("owed_a_l", z_live.get("owed_l") or 0.0))
+            elif sub == "b":
+                is_open = bool(z_live.get("valve_b", z_live.get("valve")))
+                owed_l = float(z_live.get("owed_b_l", z_live.get("owed_l") or 0.0))
+            else:
+                is_open = bool(z_live.get("valve"))
+                owed_l = float(z_live.get("owed_l") or 0.0)
             w_target = float(item["water_target_l"] or 0.0)
             t_target = float(item["time_target_min"] or 0.0)
             f_target = float(item["fert_target"] or 0.0)
@@ -693,7 +718,7 @@ class HABridge:
             self._preview_run = None
             return None
         now = utcnow_iso()
-        # Narrative preview: 1 nutrient (NPK 19-19-19), custom per-zone targets + 1 water-only zone
+        # Narrative preview: 1 nutrient (NPK 19-19-19), mix of whole zones + individual a/b subzones + water-only
         self._preview_run = {
             "id": 0,
             "is_preview": True,
@@ -706,12 +731,12 @@ class HABridge:
             "triggered_by": "preview",
             "source": "preview",
             "status": "running",
-            "notes": "Simulated per-zone run preview (no relays switched)",
+            "notes": "Simulated whole-zone & subzone run preview (no relays switched)",
             "zones": [
-                {"zone": 1, "seq_order": 0, "water_mode": "litres", "water_target_l": 2500.0, "water_done_l": 2500.0, "time_target_min": 6.9, "time_done_min": 6.9, "fert_target": 5.0, "fert_done": 5.0, "fert_unit": "kg", "status": "done"},
-                {"zone": 2, "seq_order": 1, "water_mode": "litres", "water_target_l": 1500.0, "water_done_l": 1500.0, "time_target_min": 4.1, "time_done_min": 4.1, "fert_target": 3.0, "fert_done": 3.0, "fert_unit": "kg", "status": "done"},
-                {"zone": 4, "seq_order": 2, "water_mode": "time", "water_target_l": 3633.0, "water_done_l": 2180.0, "time_target_min": 10.0, "time_done_min": 6.0, "fert_target": 5.0, "fert_done": 3.0, "fert_unit": "kg", "status": "in_progress"},
-                {"zone": 6, "seq_order": 3, "water_mode": "litres", "water_target_l": 1800.0, "water_done_l": 0.0, "time_target_min": 5.0, "time_done_min": 0.0, "fert_target": 0.0, "fert_done": 0.0, "fert_unit": "kg", "status": "queued"},
+                {"zone": 1, "subzone": "both", "seq_order": 0, "water_mode": "litres", "water_target_l": 2500.0, "water_done_l": 2500.0, "time_target_min": 6.9, "time_done_min": 6.9, "fert_target": 5.0, "fert_done": 5.0, "fert_unit": "kg", "status": "done"},
+                {"zone": 2, "subzone": "a", "seq_order": 1, "water_mode": "litres", "water_target_l": 1200.0, "water_done_l": 1200.0, "time_target_min": 6.6, "time_done_min": 6.6, "fert_target": 2.5, "fert_done": 2.5, "fert_unit": "kg", "status": "done"},
+                {"zone": 4, "subzone": "b", "seq_order": 2, "water_mode": "time", "water_target_l": 1817.0, "water_done_l": 1090.0, "time_target_min": 10.0, "time_done_min": 6.0, "fert_target": 3.0, "fert_done": 1.8, "fert_unit": "kg", "status": "in_progress"},
+                {"zone": 6, "subzone": "both", "seq_order": 3, "water_mode": "litres", "water_target_l": 1800.0, "water_done_l": 0.0, "time_target_min": 5.0, "time_done_min": 0.0, "fert_target": 0.0, "fert_done": 0.0, "fert_unit": "kg", "status": "queued"},
             ],
         }
         return self._preview_run
@@ -752,11 +777,15 @@ class HABridge:
             elif item_mode == "time" and t_t > 0:
                 eta_min = round(max(0.0, t_t - t_d), 1)
             else:
+                sub = str(item.get("subzone") or "both").lower()
                 flow_m3h = float(self._snapshot["zones"].get(str(item["zone"]), {}).get("expected_flow_m3h") or DEFAULT_ZONE_FLOW_M3H)
+                if sub in ("a", "b"):
+                    flow_m3h *= 0.5
                 rem_l = max(0.0, w_t - w_d)
                 eta_min = round((rem_l / max(flow_m3h * 1000.0, 1.0)) * 60.0, 1)
 
             enriched = dict(item)
+            enriched["subzone"] = str(item.get("subzone") or "both").lower()
             enriched["water_mode"] = item_mode
             enriched["progress_pct"] = pct
             enriched["eta_min"] = eta_min
@@ -848,6 +877,25 @@ class HABridge:
                     self._snapshot["zones"][str(idx)]["owed_l"] = float(val)
                     self.db.log_water(idx, float(val), source="demo_run")
             self._snapshot["last_event"] = "Demo irrigation started"
+        elif domain == "esphome" and service == "irrigation_run_subzones":
+            litres_12 = data.get("litres", [0] * 12)
+            self._snapshot["state"] = "running"
+            self._snapshot["pump_running"] = True
+            open_sub_count = sum(1 for v in litres_12 if v > 0)
+            self._snapshot["flow_m3h"] = round((DEFAULT_ZONE_FLOW_M3H * 0.5) * open_sub_count, 1)
+            for z in ALL_ZONES:
+                la = float(litres_12[(z - 1) * 2]) if len(litres_12) > (z - 1) * 2 else 0.0
+                lb = float(litres_12[(z - 1) * 2 + 1]) if len(litres_12) > (z - 1) * 2 + 1 else 0.0
+                if la > 0 or lb > 0:
+                    zd = self._snapshot["zones"][str(z)]
+                    zd["valve_a"] = la > 0
+                    zd["valve_b"] = lb > 0
+                    zd["valve"] = True
+                    zd["owed_a_l"] = la
+                    zd["owed_b_l"] = lb
+                    zd["owed_l"] = la + lb
+                    self.db.log_water(z, la + lb, source="demo_run")
+            self._snapshot["last_event"] = "Demo subzone irrigation started"
         elif domain == "script" and service == "irrigation_stop_all":
             self._snapshot["state"] = "idle"
             self._snapshot["pump_running"] = False
@@ -855,7 +903,11 @@ class HABridge:
             self._snapshot["flow_m3h"] = 0.0
             for z in self._snapshot["zones"].values():
                 z["valve"] = False
+                z["valve_a"] = False
+                z["valve_b"] = False
                 z["owed_l"] = 0.0
+                z["owed_a_l"] = 0.0
+                z["owed_b_l"] = 0.0
             self._snapshot["last_event"] = "Stopped by command (demo)"
         elif domain == "script" and service == "irrigation_clear_fault":
             self._snapshot["fault"] = "none"

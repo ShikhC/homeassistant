@@ -119,6 +119,7 @@ class FarmDB:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     run_id INTEGER NOT NULL REFERENCES irrigation_runs(id) ON DELETE CASCADE,
                     zone INTEGER NOT NULL CHECK(zone BETWEEN 1 AND 6),
+                    subzone TEXT NOT NULL DEFAULT 'both',
                     seq_order INTEGER NOT NULL DEFAULT 0,
                     water_mode TEXT NOT NULL DEFAULT 'litres',
                     water_target_l REAL NOT NULL DEFAULT 0,
@@ -196,6 +197,8 @@ class FarmDB:
             rz_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(run_zone_items)").fetchall()}
             if "water_mode" not in rz_cols:
                 self._conn.execute("ALTER TABLE run_zone_items ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'litres'")
+            if "subzone" not in rz_cols:
+                self._conn.execute("ALTER TABLE run_zone_items ADD COLUMN subzone TEXT NOT NULL DEFAULT 'both'")
 
             # Seed default fertilisers
             if self._conn.execute("SELECT COUNT(*) FROM fertiliser_types").fetchone()[0] == 0:
@@ -514,17 +517,21 @@ class FarmDB:
             run_id = int(cur.lastrowid)
             for idx, item in enumerate(zone_items):
                 z_status = item.get("status", "queued")
+                sub = str(item.get("subzone", "both")).lower()
+                if sub not in ("both", "a", "b"):
+                    sub = "both"
                 self._conn.execute(
                     """
                     INSERT INTO run_zone_items(
-                        run_id, zone, seq_order, water_mode, water_target_l, water_done_l,
+                        run_id, zone, subzone, seq_order, water_mode, water_target_l, water_done_l,
                         time_target_min, time_done_min, fert_target, fert_done,
                         fert_unit, status, started_at, ended_at
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         run_id,
                         int(item["zone"]),
+                        sub,
                         idx,
                         "time" if str(item.get("water_mode", mode)) == "time" else "litres",
                         float(item.get("water_target_l", 0.0)),

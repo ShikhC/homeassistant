@@ -13,7 +13,8 @@ const state = {
   pollTimer: null,
   viewAs: { mode: "self", role: "", userId: "" }, // Admin-only View-As selection
   viewAsOptions: [],
-  planItems: [], // [{ zone, water_mode, water_litres, water_minutes, fert_target }]
+  showSubzones: false,
+  planItems: [], // [{ zone, subzone: "both"|"a"|"b", water_mode, water_litres, water_minutes, fert_target }]
   newUserZones: new Set([1, 2]),
   chartZone: null,
   chartDays: 30,
@@ -273,7 +274,7 @@ function switchTab(tabName) {
 function buildStaticChips() {
   const allowed = state.user.allowed_zones || [1, 2, 3, 4, 5, 6];
   if (state.planItems.length === 0 && allowed.length > 0) {
-    state.planItems = [{ zone: allowed[0], water_mode: "litres", water_litres: 1500, water_minutes: 10, fert_target: 3.0 }];
+    state.planItems = [{ zone: allowed[0], subzone: "both", water_mode: "litres", water_litres: 1500, water_minutes: 10, fert_target: 3.0 }];
   } else {
     state.planItems = state.planItems.filter((it) => allowed.includes(it.zone));
   }
@@ -438,9 +439,10 @@ function renderStoryHero(f) {
     const isFert = Boolean(activeRun.has_fertigation);
     hero.classList.add(isFert ? "active-fert" : "active-run");
 
-    const doneZs = activeRun.zones.filter((z) => z.status === "done").map((z) => `Z${z.zone}`);
+    const fmtZTag = (z) => `Z${z.zone}${z.subzone && z.subzone !== "both" ? z.subzone : ""}`;
+    const doneZs = activeRun.zones.filter((z) => z.status === "done").map(fmtZTag);
     const runZs = activeRun.zones.filter((z) => z.status === "in_progress");
-    const queuedZs = activeRun.zones.filter((z) => z.status === "queued").map((z) => `Z${z.zone}`);
+    const queuedZs = activeRun.zones.filter((z) => z.status === "queued").map(fmtZTag);
     const unit = activeRun.fert_unit || "kg";
 
     eyebrow.textContent = activeRun.is_preview
@@ -453,8 +455,8 @@ function renderStoryHero(f) {
       const totalF = Number(activeRun.total_fert_target || 0);
       const runSummary = runZs.length > 0
         ? (runZs[0].fert_target > 0
-            ? `Z${runZs[0].zone} in progress (${fmt(runZs[0].fert_done, 1)} / ${fmt(runZs[0].fert_target, 1)} ${unit})`
-            : `Z${runZs[0].zone} watering (${Math.round(runZs[0].progress_pct || 0)}%)`)
+            ? `${fmtZTag(runZs[0])} in progress (${fmt(runZs[0].fert_done, 1)} / ${fmt(runZs[0].fert_target, 1)} ${unit})`
+            : `${fmtZTag(runZs[0])} watering (${Math.round(runZs[0].progress_pct || 0)}%)`)
         : "Finishing dose";
       headline.textContent = `${activeRun.fertiliser_type} (${fmt(totalF, 1)} ${unit} total) · ${runSummary}`;
       const parts = [];
@@ -466,7 +468,7 @@ function renderStoryHero(f) {
       const targetStr = activeRun.mode === "time"
         ? `${fmt(activeRun.zones.reduce((a, z) => a + Number(z.time_done_min || 0), 0), 1)} / ${fmt(activeRun.zones.reduce((a, z) => a + Number(z.time_target_min || 0), 0), 0)} min`
         : `${Math.round(activeRun.total_water_done_l || 0).toLocaleString()} / ${Math.round(activeRun.total_water_target_l || 0).toLocaleString()} L`;
-      const activeNames = runZs.map((z) => `Z${z.zone}`).join(", ") || "Zones";
+      const activeNames = runZs.map(fmtZTag).join(", ") || "Zones";
       headline.textContent = `Watering ${activeNames} — ${targetStr} (${Math.round(activeRun.overall_progress_pct || 0)}%)`;
       const parts = [];
       if (doneZs.length) parts.push(`Completed: ${doneZs.join(", ")}`);
@@ -475,13 +477,14 @@ function renderStoryHero(f) {
       sub.textContent = parts.join(" · ");
     }
 
-    // Per-zone progress rows (respecting each zone's own water_mode & fert_target)
+    // Per-zone / per-subzone progress rows
     listEl.innerHTML = activeRun.zones.map((z) => {
       const pct = Math.max(0, Math.min(100, Number(z.progress_pct || 0)));
       const zoneHasFert = Boolean(isFert && Number(z.fert_target || 0) > 0);
       const badgeCls = z.status === "done" ? "ok" : z.status === "in_progress" ? "info" : "";
       const statusLbl = z.status === "done" ? "Done ✓" : z.status === "in_progress" ? "In Progress" : "Queued";
       const barCls = z.status === "done" ? "done" : z.status === "queued" ? "queued" : zoneHasFert ? "fert" : "water";
+      const subSuffix = z.subzone && z.subzone !== "both" ? `${z.subzone} (0.2 ha)` : " (whole · 0.4 ha)";
 
       const zMode = z.water_mode || activeRun.mode || "litres";
       const waterLbl = zMode === "time"
@@ -495,7 +498,7 @@ function renderStoryHero(f) {
       return `
         <div class="run-zone-row rz-${escHtml(z.status)}">
           <div class="rz-top">
-            <strong>Zone ${z.zone}</strong>
+            <strong>Zone ${z.zone}${escHtml(subSuffix)}</strong>
             <span class="status-pill ${badgeCls}">${statusLbl} · ${Math.round(pct)}%</span>
           </div>
           <div class="rz-bar-track">
@@ -587,8 +590,9 @@ function renderLiveStatus() {
     byId("farm-map-container"),
     f,
     state.user,
-    (z) => openZoneDrawer(z),
-    () => openPumpRoomDrawer()
+    (z, sub) => openZoneDrawer(z, sub),
+    () => openPumpRoomDrawer(),
+    state.showSubzones
   );
 
   // Schedule story (Controller & Admin)
@@ -650,15 +654,18 @@ function renderLiveStatus() {
 
 // ---------- Contextual Zone & Pump Room Bottom Sheets ----------
 
-function openZoneDrawer(z) {
+function openZoneDrawer(z, sub = "both") {
   const f = state.farm;
   if (!f) return;
   const zs = (f.zone_soil || {})[String(z)] || {};
   const live = (f.zones || {})[String(z)] || {};
   const activeRun = f.active_run || null;
-  const rz = activeRun && activeRun.zones ? activeRun.zones.find((item) => Number(item.zone) === z) : null;
+  const rz = activeRun && activeRun.zones
+    ? activeRun.zones.find((item) => Number(item.zone) === z && (item.subzone === sub || item.subzone === "both"))
+    : null;
 
-  byId("drawer-title").textContent = `${zs.label || "Zone " + z} · ${zs.crop || "Vegetables"}`;
+  const subTag = sub && sub !== "both" ? `${sub} (0.2 ha)` : " (0.4 ha)";
+  byId("drawer-title").textContent = `${zs.label || "Zone " + z}${subTag} · ${zs.crop || "Vegetables"}`;
 
   let srcDesc = "Farm Average (no zone sensor override)";
   if (zs.source === "zone_sensor") {
@@ -725,12 +732,12 @@ function openZoneDrawer(z) {
   if (canControl) {
     byId("drw-go-irrigate").addEventListener("click", () => {
       closeDrawer();
-      addZoneToPlan(z, false);
+      addZoneToPlan(z, false, sub);
       switchTab("control");
     });
     byId("drw-go-fertigate").addEventListener("click", () => {
       closeDrawer();
-      addZoneToPlan(z, true);
+      addZoneToPlan(z, true, sub);
       switchTab("control");
     });
     byId("drw-go-spot").addEventListener("click", () => {
@@ -812,18 +819,21 @@ function syncSelectedFertUnit() {
   }
 }
 
-function addZoneToPlan(z, wantFert = false) {
+function addZoneToPlan(z, wantFert = false, sub = "both") {
   if (wantFert && !byId("plan-fert-select").value && state.fertilisers.length > 0) {
     byId("plan-fert-select").value = state.fertilisers[0].name;
     syncSelectedFertUnit();
   }
-  const existing = state.planItems.find((it) => it.zone === z);
+  const cleanSub = sub === "a" || sub === "b" ? sub : "both";
+  // Avoid overlap on the same zone
+  const existing = state.planItems.find((it) => it.zone === z && (it.subzone === cleanSub || it.subzone === "both" || cleanSub === "both"));
   if (!existing) {
     const first = state.planItems[0];
     state.planItems.push({
       zone: z,
+      subzone: cleanSub,
       water_mode: first ? first.water_mode : "litres",
-      water_litres: first ? first.water_litres : 1500,
+      water_litres: cleanSub === "both" ? (first ? first.water_litres : 1500) : 750,
       water_minutes: first ? first.water_minutes : 10,
       fert_target: wantFert ? (first && first.fert_target > 0 ? first.fert_target : 3.0) : (byId("plan-fert-select").value ? 3.0 : 0)
     });
@@ -834,7 +844,7 @@ function addZoneToPlan(z, wantFert = false) {
 function renderPlanBuilder() {
   if (!state.user) return;
   const allowed = state.user.allowed_zones || [1, 2, 3, 4, 5, 6];
-  const addedSet = new Set(state.planItems.map((it) => it.zone));
+  const addedZones = new Set(state.planItems.map((it) => it.zone));
   const ftype = byId("plan-fert-select") ? byId("plan-fert-select").value : "";
   const unit = byId("plan-fert-unit") ? byId("plan-fert-unit").value : "kg";
   const zSoil = (state.farm && state.farm.zone_soil) || {};
@@ -844,24 +854,24 @@ function renderPlanBuilder() {
   if (chipsEl) {
     chipsEl.innerHTML = allowed
       .map((z) => {
-        const added = addedSet.has(z);
+        const added = addedZones.has(z);
         return `<button type="button" class="chip ${added ? "selected-green" : ""}" data-plan-add="${z}">${added ? "✓ Z" + z : "+ Z" + z}</button>`;
       })
       .join("");
     chipsEl.querySelectorAll("[data-plan-add]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const z = Number(btn.getAttribute("data-plan-add"));
-        if (addedSet.has(z)) {
+        if (addedZones.has(z)) {
           state.planItems = state.planItems.filter((it) => it.zone !== z);
           renderPlanBuilder();
         } else {
-          addZoneToPlan(z, Boolean(ftype));
+          addZoneToPlan(z, Boolean(ftype), "both");
         }
       });
     });
   }
 
-  // Per-zone requirement cards
+  // Per-zone / per-subzone requirement cards
   const rowsEl = byId("plan-rows-container");
   if (!rowsEl) return;
   if (state.planItems.length === 0) {
@@ -873,13 +883,27 @@ function renderPlanBuilder() {
         const mInfo = zs.moisture_pct !== null && zs.moisture_pct !== undefined ? ` · ${Math.round(zs.moisture_pct)}% soil` : "";
         const cropInfo = zs.crop ? ` · ${escHtml(zs.crop)}` : "";
         const isTime = it.water_mode === "time";
+        const sub = it.subzone || "both";
+        const areaTag = sub === "both" ? "0.4 ha" : "0.2 ha";
+        const hasSibling = state.planItems.some((o, i) => i !== idx && o.zone === it.zone);
         return `
           <div class="plan-row-card" data-idx="${idx}">
             <div class="plan-row-head">
-              <div><strong>Zone ${it.zone}</strong><span class="muted">${cropInfo}${mInfo}</span></div>
-              <button type="button" class="btn btn-ghost btn-sm" data-plan-rm="${it.zone}">Remove</button>
+              <div><strong>Zone ${it.zone}${sub === "both" ? "" : sub}</strong> <span class="tag">${areaTag}</span><span class="muted">${cropInfo}${mInfo}</span></div>
+              <div style="display:flex;gap:6px">
+                ${sub === "both" ? `<button type="button" class="btn btn-ghost btn-sm" data-plan-split="${idx}">Split a/b</button>` : ""}
+                <button type="button" class="btn btn-ghost btn-sm" data-plan-rm-idx="${idx}">Remove</button>
+              </div>
             </div>
             <div class="plan-row-grid">
+              <div>
+                <label class="field-label" style="margin-top:0">Valves</label>
+                <select data-plan-field="subzone" data-idx="${idx}" ${hasSibling ? "disabled" : ""}>
+                  <option value="both" ${sub === "both" ? "selected" : ""}>Whole Zone (a+b)</option>
+                  <option value="a" ${sub === "a" ? "selected" : ""}>Subzone ${it.zone}a (0.2 ha)</option>
+                  <option value="b" ${sub === "b" ? "selected" : ""}>Subzone ${it.zone}b (0.2 ha)</option>
+                </select>
+              </div>
               <div>
                 <label class="field-label" style="margin-top:0">Water Mode</label>
                 <select data-plan-field="water_mode" data-idx="${idx}">
@@ -896,7 +920,7 @@ function renderPlanBuilder() {
               ${
                 ftype
                   ? `<div>
-                      <label class="field-label" style="margin-top:0">${escHtml(ftype)} (${escHtml(unit)}, 0=water only)</label>
+                      <label class="field-label" style="margin-top:0">${escHtml(ftype)} (${escHtml(unit)}, 0=water)</label>
                       <input type="number" min="0" max="500" step="0.1" value="${it.fert_target}"
                              data-plan-field="fert_target" data-idx="${idx}" />
                     </div>`
@@ -907,10 +931,27 @@ function renderPlanBuilder() {
       })
       .join("");
 
-    rowsEl.querySelectorAll("[data-plan-rm]").forEach((btn) => {
+    rowsEl.querySelectorAll("[data-plan-rm-idx]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const z = Number(btn.getAttribute("data-plan-rm"));
-        state.planItems = state.planItems.filter((it) => it.zone !== z);
+        const idx = Number(btn.getAttribute("data-plan-rm-idx"));
+        state.planItems.splice(idx, 1);
+        renderPlanBuilder();
+      });
+    });
+
+    rowsEl.querySelectorAll("[data-plan-split]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-plan-split"));
+        const orig = state.planItems[idx];
+        if (!orig) return;
+        const halfL = Math.max(100, Math.round((orig.water_litres || 1000) / 2));
+        const halfF = Number(((orig.fert_target || 0) / 2).toFixed(1));
+        state.planItems.splice(
+          idx,
+          1,
+          { ...orig, subzone: "a", water_litres: halfL, fert_target: halfF },
+          { ...orig, subzone: "b", water_litres: halfL, fert_target: halfF }
+        );
         renderPlanBuilder();
       });
     });
@@ -921,8 +962,8 @@ function renderPlanBuilder() {
         const field = inp.getAttribute("data-plan-field");
         const item = state.planItems[idx];
         if (!item) return;
-        if (field === "water_mode") {
-          item.water_mode = inp.value;
+        if (field === "water_mode" || field === "subzone") {
+          item[field] = inp.value;
           renderPlanBuilder();
         } else {
           item[field] = Number(inp.value || 0);
@@ -946,15 +987,17 @@ function updatePlanSummary() {
   let estWaterL = 0;
   let totalFert = 0;
   const parts = state.planItems.map((it) => {
-    const flow = (state.farm && state.farm.zones && state.farm.zones[String(it.zone)] && state.farm.zones[String(it.zone)].expected_flow_m3h) || 21.8;
-    const wl = it.water_mode === "time" ? Math.round((it.water_minutes / 60) * flow * 1000) : Math.round(it.water_litres || 0);
+    const sub = it.subzone || "both";
+    const baseFlow = (state.farm && state.farm.zones && state.farm.zones[String(it.zone)] && state.farm.zones[String(it.zone)].expected_flow_m3h) || 21.8;
+    const effFlow = baseFlow * (sub === "both" ? 1.0 : 0.5);
+    const wl = it.water_mode === "time" ? Math.round((it.water_minutes / 60) * effFlow * 1000) : Math.round(it.water_litres || 0);
     estWaterL += wl;
     const ft = ftype ? Number(it.fert_target || 0) : 0;
     totalFert += ft;
-    return `Z${it.zone} (${it.water_mode === "time" ? it.water_minutes + "m" : wl + "L"}${ft > 0 ? " + " + ft + unit : ""})`;
+    return `Z${it.zone}${sub === "both" ? "" : sub} (${it.water_mode === "time" ? it.water_minutes + "m" : wl + "L"}${ft > 0 ? "+" + ft + unit : ""})`;
   });
   const fertSummary = ftype ? ` · ${totalFert.toFixed(1)} ${unit} ${ftype}` : " · Water only";
-  bar.textContent = `${state.planItems.length} zone${state.planItems.length > 1 ? "s" : ""}: ${parts.join(", ")} — Total ~${estWaterL.toLocaleString()} L${fertSummary}`;
+  bar.textContent = `${state.planItems.length} item${state.planItems.length > 1 ? "s" : ""}: ${parts.join(", ")} — Total ~${estWaterL.toLocaleString()} L${fertSummary}`;
 }
 
 // ---------- Analytics ----------
@@ -1273,6 +1316,16 @@ function wireEvents() {
     applyViewAsSelection("self").catch((err) => toast(err.message, true));
   });
 
+  // Map 6 Zones | 12 Subzones toggle
+  byId("map-subzone-seg").querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      byId("map-subzone-seg").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.showSubzones = btn.getAttribute("data-sub") === "true";
+      renderLiveStatus();
+    });
+  });
+
   // Weather strip expand/collapse
   byId("weather-strip").addEventListener("click", () => {
     state.weatherExpanded = !state.weatherExpanded;
@@ -1357,6 +1410,7 @@ function wireEvents() {
 
     const items = state.planItems.map((it) => ({
       zone: it.zone,
+      subzone: it.subzone || "both",
       water_mode: it.water_mode,
       water_litres: it.water_mode === "litres" ? Number(it.water_litres || 0) : null,
       water_minutes: it.water_mode === "time" ? Number(it.water_minutes || 0) : null,
