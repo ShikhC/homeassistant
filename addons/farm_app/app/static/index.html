@@ -342,24 +342,29 @@
       <!-- TAB 3: CHARTS & LEDGERS -->
       <section id="tab-charts" class="tab-panel hidden">
         <div class="subtab-bar" data-subbar="charts">
-          <button type="button" class="subtab-btn active" data-tab="charts" data-subtab="water">Water</button>
-          <button type="button" class="subtab-btn" data-tab="charts" data-subtab="fertigation">Fertigation</button>
-          <button type="button" class="subtab-btn" data-tab="charts" data-subtab="soil">Soil Health</button>
+          <button type="button" class="subtab-btn active" data-tab="charts" data-subtab="water">Water Delivery</button>
+          <button type="button" class="subtab-btn" data-tab="charts" data-subtab="fertigation">Fertigation Ledger</button>
+          <button type="button" class="subtab-btn" data-tab="charts" data-subtab="soil">Soil Telemetry</button>
         </div>
 
         <div class="card">
-          <h2>Analytics Filter</h2>
-          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+          <h2>
+            <span>Analytics Scope &amp; Multi-Select Filter</span>
+            <button id="btn-reset-all-zoom" type="button" class="btn btn-ghost btn-sm">Reset All Zoom</button>
+          </h2>
+          <div class="analytics-filter-bar">
             <div>
-              <div class="muted" style="font-size:0.72rem;margin-bottom:4px">SCOPE</div>
+              <div class="filter-label">ZONES (MULTI-SELECT)</div>
               <div id="chart-scope-chips" class="chip-group" style="margin:0"></div>
             </div>
             <div>
-              <div class="muted" style="font-size:0.72rem;margin-bottom:4px">PERIOD</div>
+              <div class="filter-label">TIME RANGE</div>
               <div id="chart-days-chips" class="chip-group" style="margin:0">
-                <button type="button" class="chip" data-days="7">7d</button>
-                <button type="button" class="chip selected-green" data-days="30">30d</button>
-                <button type="button" class="chip" data-days="90">90d</button>
+                <button type="button" class="chip" data-days="7">7D</button>
+                <button type="button" class="chip" data-days="14">14D</button>
+                <button type="button" class="chip selected-green" data-days="30">30D</button>
+                <button type="button" class="chip" data-days="90">90D</button>
+                <button type="button" class="chip" data-days="365">1Y</button>
               </div>
             </div>
           </div>
@@ -390,14 +395,16 @@
 
         <div class="subpanel hidden" data-subpanel-tab="charts" data-subpanel="fertigation">
         <div class="card">
-          <h2>Fertigation by Type</h2>
+          <h2>Fertigation by Nutrient</h2>
+          <div class="filter-label" style="margin-top:2px">NUTRIENTS (MULTI-SELECT)</div>
+          <div id="chart-fert-type-chips" class="chip-group" style="margin-bottom:12px"></div>
           <div id="chart-fert" class="chart-box"></div>
           <div id="fert-type-breakdown" class="bar-breakdown"></div>
         </div>
 
         <div class="card">
           <h2>Fertigation Ledger</h2>
-          <input id="fert-search" type="text" placeholder="Filter by fertiliser type, user, zone, or notes..." style="margin-bottom:10px" />
+          <input id="fert-search" type="text" placeholder="Search by fertiliser, user, zone, or notes..." style="margin-bottom:10px" />
           <div class="table-wrap">
             <table>
               <thead>
@@ -418,17 +425,26 @@
         </div>
 
         <div class="subpanel hidden" data-subpanel-tab="charts" data-subpanel="soil">
-        <div class="card">
+        <div class="card" style="padding-bottom:12px">
+          <div class="filter-label" style="margin-top:0">VISIBLE SOIL METRICS (MULTI-SELECT)</div>
+          <div id="chart-soil-metric-chips" class="chip-group" style="margin:0">
+            <button type="button" class="chip selected-green" data-soil-metric="moisture">Soil Moisture (%)</button>
+            <button type="button" class="chip selected-green" data-soil-metric="temp">Soil Temperature (°C)</button>
+            <button type="button" class="chip selected-green" data-soil-metric="ec">Soil EC (dS/m)</button>
+          </div>
+        </div>
+
+        <div id="card-soil-moisture" class="card">
           <h2>Soil Moisture (%)</h2>
           <div id="chart-soil-moisture" class="chart-box"></div>
         </div>
 
-        <div class="card">
+        <div id="card-soil-temp" class="card">
           <h2>Soil Temperature (°C)</h2>
           <div id="chart-soil-temp" class="chart-box"></div>
         </div>
 
-        <div class="card">
+        <div id="card-soil-ec" class="card">
           <h2>Soil EC (dS/m)</h2>
           <div id="chart-soil-ec" class="chart-box"></div>
           <h3 style="margin-top:14px">Latest Reading per Zone</h3>

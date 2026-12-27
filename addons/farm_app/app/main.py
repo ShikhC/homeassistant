@@ -899,18 +899,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def analytics_summary(
         days: int = Query(default=30, ge=1, le=365),
         zone: int | None = Query(default=None, ge=1, le=6),
+        zones: str | None = Query(default=None, pattern=r"^[1-6](,[1-6])*$"),
         user: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
-        if zone is not None:
+        zone_filter: int | list[int] | None = None
+        if zones:
+            parsed = sorted({int(p) for p in zones.split(",") if p})
+            ensure_zones_allowed(user, parsed)
+            zone_filter = parsed
+        elif zone is not None:
             ensure_zones_allowed(user, [zone])
+            zone_filter = zone
         allowed = user["allowed_zones"]
         return {
             "days": days,
-            "zone_filter": zone,
+            "zone_filter": zone_filter,
             "allowed_zones": allowed,
-            "water": db.water_analytics(days, allowed, zone),
-            "fertigation": db.fertigation_analytics(days, allowed, zone),
-            "soil": db.soil_analytics(days, allowed, zone),
+            "water": db.water_analytics(days, allowed, zone_filter),
+            "fertigation": db.fertigation_analytics(days, allowed, zone_filter),
+            "soil": db.soil_analytics(days, allowed, zone_filter),
         }
 
     # ---------- Fertiliser Catalog ----------

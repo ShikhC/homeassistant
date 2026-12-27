@@ -126,9 +126,15 @@ def test_rbac_matrix_and_viewer_zone_isolation(client: TestClient):
     assert sorted(zc.json()["zones"].keys()) == ["1", "2"]
 
     assert client.get("/api/analytics/summary?days=30&zone=3", headers=view_hdr).status_code == 403
+    assert client.get("/api/analytics/summary?days=30&zones=1,3", headers=view_hdr).status_code == 403
     a_ok = client.get("/api/analytics/summary?days=30&zone=1", headers=view_hdr)
     assert a_ok.status_code == 200
     assert list(a_ok.json()["water"]["per_zone_totals"].keys()) == ["1"]
+
+    a_multi = client.get("/api/analytics/summary?days=30&zones=1,3,5", headers=admin_hdr)
+    assert a_multi.status_code == 200
+    assert sorted(a_multi.json()["water"]["per_zone_totals"].keys()) == ["1", "3", "5"]
+    assert sorted(a_multi.json()["fertigation"]["by_zone"].keys()) == ["1", "3", "5"]
 
     # 3. Caretaker can run (litres or time), stop, fertigate, spot-check; CANNOT edit schedule/safety/admin
     assert client.post("/api/control/run", headers=care_hdr, json={"zones": [1, 2], "mode": "litres", "litres_per_zone": 600}).status_code == 200

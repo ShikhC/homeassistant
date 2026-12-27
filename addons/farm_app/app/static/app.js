@@ -21,8 +21,11 @@ const state = {
   showSubzones: false,
   planItems: [], // [{ zone, subzone: "both"|"a"|"b", water_mode, water_litres, water_minutes, fert_target }]
   newUserZones: new Set([1, 2]),
-  chartZone: null,
+  chartZones: new Set(), // empty Set = All allowed zones; otherwise multi-selected subset
+  chartFertTypes: new Set(), // empty Set = All nutrient types; otherwise multi-selected subset
+  chartSoilMetrics: new Set(["moisture", "temp", "ec"]),
   chartDays: 30,
+  lastFertData: null,
   lastFertRecords: [],
   fertilisers: [],
   cropSchedules: [],
@@ -327,26 +330,12 @@ function buildStaticChips() {
   } else {
     state.planItems = state.planItems.filter((it) => allowed.includes(it.zone));
   }
-  state.chartZone = null;
+  state.chartZones = new Set();
+  state.chartFertTypes = new Set();
 
   renderPlanBuilder();
   renderToggleChips("nu-zone-chips", [1, 2, 3, 4, 5, 6], state.newUserZones);
-
-  const scopeEl = byId("chart-scope-chips");
-  const scopeBtns = [`<button type="button" class="chip selected-green" data-zone="all">Overall Farm</button>`];
-  allowed.forEach((z) => {
-    scopeBtns.push(`<button type="button" class="chip" data-zone="${z}">Z${z}</button>`);
-  });
-  scopeEl.innerHTML = scopeBtns.join("");
-  scopeEl.querySelectorAll(".chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      scopeEl.querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
-      btn.classList.add("selected-green");
-      const val = btn.getAttribute("data-zone");
-      state.chartZone = val === "all" ? null : Number(val);
-      loadAnalytics();
-    });
-  });
+  renderChartScopeChips();
 
   const schedWrap = byId("sched-zone-inputs");
   schedWrap.innerHTML = [1, 2, 3, 4, 5, 6]
@@ -1089,11 +1078,84 @@ function updatePlanSummary() {
   bar.textContent = `${state.planItems.length} item${state.planItems.length > 1 ? "s" : ""}: ${parts.join(", ")} — Total ~${estWaterL.toLocaleString()} L${fertSummary}`;
 }
 
-// ---------- Analytics ----------
+// ---------- Analytics (Multi-Select Zones, Nutrients & Soil Metrics) ----------
+
+function renderChartScopeChips() {
+  const allowed = (state.user && state.user.allowed_zones) || [1, 2, 3, 4, 5, 6];
+  const scopeEl = byId("chart-scope-chips");
+  if (!scopeEl) return;
+  const isAll = state.chartZones.size === 0 || state.chartZones.size === allowed.length;
+  const btns = [`<button type="button" class="chip ${isAll ? "selected-green" : ""}" data-zone="all">All Zones</button>`];
+  allowed.forEach((z) => {
+    const active = !isAll && state.chartZones.has(z);
+    btns.push(`<button type="button" class="chip ${active ? "selected-green" : ""}" data-zone="${z}">Z${z}</button>`);
+  });
+  scopeEl.innerHTML = btns.join("");
+  scopeEl.querySelectorAll(".chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.getAttribute("data-zone");
+      if (val === "all") {
+        state.chartZones.clear();
+      } else {
+        const z = Number(val);
+        if (state.chartZones.has(z)) {
+          state.chartZones.delete(z);
+        } else {
+          state.chartZones.add(z);
+        }
+        if (state.chartZones.size === allowed.length) {
+          state.chartZones.clear();
+        }
+      }
+      renderChartScopeChips();
+      loadAnalytics();
+    });
+  });
+}
+
+function renderFertTypeChips() {
+  const wrap = byId("chart-fert-type-chips");
+  if (!wrap || !state.lastFertData) return;
+  const allTypes = Object.keys(state.lastFertData.by_type || {});
+  if (allTypes.length === 0) {
+    wrap.innerHTML = `<span class="muted">No nutrients recorded in this period.</span>`;
+    return;
+  }
+  const isAll = state.chartFertTypes.size === 0 || state.chartFertTypes.size === allTypes.length;
+  const btns = [`<button type="button" class="chip ${isAll ? "selected-green" : ""}" data-ft="all">All Nutrients</button>`];
+  allTypes.forEach((t) => {
+    const active = !isAll && state.chartFertTypes.has(t);
+    btns.push(`<button type="button" class="chip ${active ? "selected-green" : ""}" data-ft="${escHtml(t)}">${escHtml(t)}</button>`);
+  });
+  wrap.innerHTML = btns.join("");
+  wrap.querySelectorAll(".chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ft = btn.getAttribute("data-ft");
+      if (ft === "all") {
+        state.chartFertTypes.clear();
+      } else {
+        if (state.chartFertTypes.has(ft)) state.chartFertTypes.delete(ft);
+        else state.chartFertTypes.add(ft);
+        if (state.chartFertTypes.size === allTypes.length) state.chartFertTypes.clear();
+      }
+      renderFertTypeChips();
+      renderFertChart(byId("chart-fert"), byId("fert-type-breakdown"), state.lastFertData, state.chartFertTypes);
+      renderFertLedger();
+    });
+  });
+}
+
+function applySoilMetricVisibility() {
+  byId("card-soil-moisture").classList.toggle("hidden", !state.chartSoilMetrics.has("moisture"));
+  byId("card-soil-temp").classList.toggle("hidden", !state.chartSoilMetrics.has("temp"));
+  byId("card-soil-ec").classList.toggle("hidden", !state.chartSoilMetrics.has("ec"));
+}
 
 async function loadAnalytics() {
   const qs = new URLSearchParams({ days: String(state.chartDays) });
-  if (state.chartZone !== null) qs.set("zone", String(state.chartZone));
+  if (state.chartZones.size > 0) {
+    qs.set("zones", Array.from(state.chartZones).sort((a, b) => a - b).join(","));
+  }
   try {
     const data = await api(`/api/analytics/summary?${qs.toString()}`);
     const w = data.water;
@@ -1115,16 +1177,22 @@ async function loadAnalytics() {
         return `
           <div class="bar-row">
             <span>Zone ${zk}</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${ZONE_COLORS[zk] || "#38bdf8"}"></div></div>
-            <strong style="text-align:right">${Math.round(val).toLocaleString()} L</strong>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${ZONE_COLORS[zk] || "#60a5fa"}"></div></div>
+            <strong class="num" style="text-align:right">${Math.round(val).toLocaleString()} L</strong>
           </div>`;
       })
       .join("");
 
-    renderFertChart(byId("chart-fert"), byId("fert-type-breakdown"), f);
+    state.lastFertData = f;
     state.lastFertRecords = f.records || [];
+    // Prune any previously selected fertiliser type no longer present
+    const presentTypes = new Set(Object.keys(f.by_type || {}));
+    state.chartFertTypes.forEach((t) => { if (!presentTypes.has(t)) state.chartFertTypes.delete(t); });
+    renderFertTypeChips();
+    renderFertChart(byId("chart-fert"), byId("fert-type-breakdown"), f, state.chartFertTypes);
     renderFertLedger();
 
+    applySoilMetricVisibility();
     renderSoilLineChart(byId("chart-soil-moisture"), s.series, "moisture_pct", "%", "No soil moisture readings in this range.");
     renderSoilLineChart(byId("chart-soil-temp"), s.series, "temp_c", "°C", "No soil temperature readings in this range.");
     renderSoilLineChart(byId("chart-soil-ec"), s.series, "ec_ds_m", "dS/m", "No soil EC readings in this range.");
@@ -1158,8 +1226,11 @@ async function loadAnalytics() {
 function renderFertLedger() {
   const q = (byId("fert-search").value || "").trim().toLowerCase();
   const rows = state.lastFertRecords.filter((r) => {
+    if (state.chartFertTypes.size > 0 && !state.chartFertTypes.has(r.fertiliser_type)) {
+      return false;
+    }
     if (!q) return true;
-    const hay = `${r.fertiliser_type} ${r.triggered_by} ${r.source} ${r.notes} ${(r.zones || []).map((z) => "z" + z).join(" ")}`.toLowerCase();
+    const hay = `${r.fertiliser_type} ${r.triggered_by} ${r.source} ${r.notes} ${(r.subzones || r.zones || []).map((z) => "z" + z).join(" ")}`.toLowerCase();
     return hay.includes(q);
   });
   const tbody = byId("fert-ledger-body");
@@ -1760,13 +1831,31 @@ function wireEvents() {
     }
   });
 
-  // Chart range & ledger search
+  // Chart range, zoom reset, soil metrics multi-select & ledger search
   byId("chart-days-chips").querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       byId("chart-days-chips").querySelectorAll(".chip").forEach((b) => b.classList.remove("selected-green"));
       btn.classList.add("selected-green");
       state.chartDays = Number(btn.getAttribute("data-days"));
+      if (typeof resetAllChartZooms === "function") resetAllChartZooms();
       loadAnalytics();
+    });
+  });
+  byId("btn-reset-all-zoom").addEventListener("click", () => {
+    if (typeof resetAllChartZooms === "function") resetAllChartZooms();
+    loadAnalytics();
+  });
+  byId("chart-soil-metric-chips").querySelectorAll("[data-soil-metric]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = btn.getAttribute("data-soil-metric");
+      if (state.chartSoilMetrics.has(m)) {
+        if (state.chartSoilMetrics.size === 1) return; // keep at least 1 metric visible
+        state.chartSoilMetrics.delete(m);
+      } else {
+        state.chartSoilMetrics.add(m);
+      }
+      btn.classList.toggle("selected-green", state.chartSoilMetrics.has(m));
+      applySoilMetricVisibility();
     });
   });
   byId("fert-search").addEventListener("input", renderFertLedger);

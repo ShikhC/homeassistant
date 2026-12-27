@@ -728,9 +728,15 @@ class FarmDB:
             ).fetchall()
             return {int(r["zone"]): float(r["total_l"]) for r in rows}
 
-    def water_analytics(self, days: int, allowed_zones: list[int], zone_filter: int | None = None) -> dict[str, Any]:
+    def water_analytics(
+        self, days: int, allowed_zones: list[int], zone_filter: int | list[int] | None = None
+    ) -> dict[str, Any]:
         cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
-        zones = [z for z in allowed_zones if zone_filter is None or z == zone_filter]
+        if isinstance(zone_filter, list):
+            req_set = set(zone_filter)
+            zones = [z for z in allowed_zones if z in req_set]
+        else:
+            zones = [z for z in allowed_zones if zone_filter is None or z == zone_filter]
         if not zones:
             return {"days": [], "per_zone_totals": {}, "total_litres": 0.0}
         placeholders = ",".join("?" * len(zones))
@@ -853,10 +859,14 @@ class FarmDB:
         return out
 
     def fertigation_analytics(
-        self, days: int, allowed_zones: list[int], zone_filter: int | None = None
+        self, days: int, allowed_zones: list[int], zone_filter: int | list[int] | None = None
     ) -> dict[str, Any]:
         cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
-        target_zones = {z for z in allowed_zones if zone_filter is None or z == zone_filter}
+        if isinstance(zone_filter, list):
+            req_set = set(zone_filter)
+            target_zones = {z for z in allowed_zones if z in req_set}
+        else:
+            target_zones = {z for z in allowed_zones if zone_filter is None or z == zone_filter}
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM fertigation_log WHERE ts >= ? ORDER BY ts DESC LIMIT 500",
@@ -963,11 +973,17 @@ class FarmDB:
         return out
 
     def soil_analytics(
-        self, days: int, allowed_zones: list[int], zone_filter: int | None = None
+        self, days: int, allowed_zones: list[int], zone_filter: int | list[int] | None = None
     ) -> dict[str, Any]:
         cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
-        zones = [z for z in allowed_zones if zone_filter is None or z == zone_filter]
-        if zone_filter is None and len(allowed_zones) == 6:
+        if isinstance(zone_filter, list):
+            req_set = set(zone_filter)
+            zones = [z for z in allowed_zones if z in req_set]
+            include_ms01 = len(zones) == len(allowed_zones) and len(allowed_zones) == 6
+        else:
+            zones = [z for z in allowed_zones if zone_filter is None or z == zone_filter]
+            include_ms01 = zone_filter is None and len(allowed_zones) == 6
+        if include_ms01:
             zones_query = [0, *zones]
         else:
             zones_query = list(zones)
