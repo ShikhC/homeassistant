@@ -34,14 +34,42 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 | **VALUE 21990255** Cat6 patch cable | 1 | In transit — bench/panel link |
 | Waveshare **Modbus RTU Relay (D)**, 8 relays + 8 inputs (SKU 26517) | 1 | Ordered — drives the 6 `b` subzone valves (or valves 7–13 on Jain's 13-valve layout) on RS485 addr 2 |
 
-## Still to buy
+## Still to buy (complete list for the PHS 48T panel, counted 2026-12-28)
 
-| Item | Qty | Where |
+Counted clamp by clamp from the terminal plan below, so this is the whole
+list. WAGO 2002-1201 is a through terminal with **two** clamps (one wire per
+side); where three or more wires meet, use a twin ferrule or a bridged
+terminal.
+
+| Item | Qty to buy | Why |
 |---|---:|---|
-| Wire marker clips 0–9 | 1 set | Amazon.nl, search "wire marker clips 0-9" or "kabelmarkeringen 0-9". Labels every valve & sensor wire cleanly |
-| Waveshare **USB TO RS485 (B)**, industrial, CH343G, USB-A | 1 | Sets the Relay (D) 8CH module's Modbus address (`2`) and turns off input-to-relay linkage from your Windows laptop ([Amazon.nl](https://www.amazon.nl/dp/B0B87YJLJQ)). FT232 adapters are TTL, not RS485 |
-| WAGO **2002-410** 10-way jumpers / **249-117** end stops / **2002-1207** green-yellow PE terminals | 2 / +4 / 2 | Bridges for +24 V, 0 V, DGND and valve COM; end stops for every rail group; PE for the 230 V input and cable shields |
-| WAGO **2002-1201** terminal blocks | +10 | Brings total from 25 → 35 so all 12–13 zone/subzone valves + fertigation + common + 24 V DC + DI1–DI5 + RS485 each get a dedicated terminal block |
+| WAGO **2002-1201** grey terminal | **16** | 37 used + 4 spare = 41; 25 already bought |
+| WAGO **2002-1207** green-yellow PE terminal | **4** | 3 used (1 on row 3, 2 on row 4) + 1 spare |
+| WAGO **2002-1291** end plate | **2** | 3 terminal groups; 2 already bought, plus 1 spare |
+| WAGO **249-117** end stop | **10** | 2 per terminal group and per module row = 12; 4 already bought, plus 2 spare |
+| WAGO **2002-402** 2-way jumper | **10** | 4 used (valve COM, P1+/P2+, +24 V pair, 0 V pair) + 6 for Z1a↔Z1b … Z6a↔Z6b links if the relay module (D) is late; 2 already bought |
+| WAGO **2002-404** 4-way jumper | **1** | DGND bus |
+| Twin ferrules **2 × 1.0 mm²** | 1 pack (50–100) | Only if the crimper kit has none: two wires on one clamp (relay COM daisy-chain, PSU and transformer feeds) |
+| H05V-K 1.0 mm² **grey**, 10 m | 1 | 24 V AC wiring (relay COM chain and valve outputs), so it never mixes with black signal wires |
+| H05V-K 1.0 mm² **brown** and **green-yellow**, 5–10 m each | 1 each | 230 V L inside the panel (with blue for N) and the earth links |
+| IP68 nylon cable gland kit, M16 / M20 / M25, with lock nuts | 1 kit | About 8 entries: valve cable (M25), 230 V feed, starter control cable, Cat6 (M20), 2 × pressure, meter, float (M16). Match the 48T's knockouts when it arrives |
+| Wire marker clips 0–9 | 1 set | Both ends of every wire |
+| Waveshare **USB TO RS485 (B)**, CH343G, USB-A ([Amazon.nl](https://www.amazon.nl/dp/B0B87YJLJQ)) | 1 | Sets the relay module (D) to address 2 and turns linkage off. The FT232 adapters are TTL, not RS485 |
+
+### Terminal plan behind the counts
+
+| Row | Group | Terminals |
+|---|---|---|
+| 3 | 230 V in, beside the relay module | L, N = 2 grey; PE = 1 green-yellow |
+| 4 | Field strip, above the glands | 24 V DC bus: +24 V × 2 (bridged), 0 V × 2 (bridged); valve COM × 2 (bridged), Z1a–Z6b × 12, FERT, PUMP 11 / 14, DGND × 4 (4-way jumper), DI1–DI6 × 6, P1+ / P2+ (bridged, fed from the +24 V bus), P1 sig, P2 sig = 35 grey; shield PE × 2 green-yellow at the right-hand end |
+
+Row 4 is 37 positions, about 193 mm, on a 216 mm rail; rows 1–3 have no room
+left for terminals. The PE terminals lock onto the rail, so they hold the
+right-hand end and one end stop on the left is enough (about 204 mm in all).
+Measure one 249-117 when it arrives. The 24 V AC hot needs no terminal: the fuse terminal output
+feeds the controller's relay COMs and the module's relay COMs through twin
+ferrules. The PE terminals on rows 3 and 4 are on separate rails, so link them
+with a green-yellow wire.
 
 ## Check at home
 
