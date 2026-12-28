@@ -32,6 +32,8 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 | **WAGO 2002-1611** fuse terminal, 5 × 20 mm | 1 | In transit — on the transformer's 24 V output |
 | **ESKA 522.020** fuse, 5 × 20 mm, 2 A time-lag (T) | 5 | In transit — 1 fitted, 4 spares |
 | **VALUE 21990255** Cat6 patch cable | 1 | In transit — bench/panel link |
+| Waveshare **USB TO RS485 (B)**, industrial, CH343G + SP485A | 1 | Sets the relay module (D) to address 2 and turns linkage off; needs the WCH CH343 driver on Windows |
+| Wire marker clips 0–9 | 1 set | Both ends of every wire |
 | Waveshare **Modbus RTU Relay (D)**, 8 relays + 8 inputs (SKU 26517) | 1 | Ordered — drives the 6 `b` subzone valves (or valves 7–13 on Jain's 13-valve layout) on RS485 addr 2 |
 
 ## Still to buy (complete list for the PHS 48T panel, counted 2026-12-28)
@@ -52,8 +54,6 @@ terminal.
 | H05V-K 1.0 mm² **grey**, 10 m | 1 | 24 V AC wiring (relay COM chain and valve outputs), so it never mixes with black signal wires |
 | H05V-K 1.0 mm² **brown** and **green-yellow**, 5–10 m each | 1 each | 230 V L inside the panel (with blue for N) and the earth links |
 | IP68 nylon cable gland kit, M16 / M20 / M25, with lock nuts | 1 kit | About 8 entries: valve cable (M25), 230 V feed, starter control cable, Cat6 (M20), 2 × pressure, meter, float (M16). Match the 48T's knockouts when it arrives |
-| Wire marker clips 0–9 | 1 set | Both ends of every wire |
-| Waveshare **USB TO RS485 (B)**, CH343G, USB-A ([Amazon.nl](https://www.amazon.nl/dp/B0B87YJLJQ)) | 1 | Sets the relay module (D) to address 2 and turns linkage off. The FT232 adapters are TTL, not RS485 |
 
 ### Terminal plan behind the counts
 
