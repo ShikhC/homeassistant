@@ -12,8 +12,8 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 | Waveshare **Modbus RTU Analog Input 8CH, current mode 0–20 mA** (Amazon.nl B0CLV4X7CH) | 1 | Arrives about the first week of January |
 | Mean Well **HDR-60-24** (24 V 2.5 A DIN PSU) | 1 | In transit — panel supply |
 | Finder **38.51.7.024.0050** (`FIN 38.51 24V`, 24 V DC interposing relay) | 2 | In transit — 1 for the 7.5 hp start, 1 spare |
-| WAGO **2002-1201** terminal blocks | 25 | In transit |
-| WAGO **2002-1291** end plates / **249-117** end stops / **2002-402** jumpers | 2 / 4 / 2 | In transit |
+| WAGO **2002-1201** terminal blocks | 35 | 25 in transit + 10 ordered separately |
+| WAGO **2002-1291** end plates / **249-117** end stops / **2002-402** jumpers | 2 / 4 / 12 | In transit (2 jumpers) + 10 jumpers ordered separately |
 | Noark **PHS 48T** IP65 enclosure, 48 modules (4 × 12), transparent door, DIN rails included | 1 | Ordered — 664 × 319 × 144 mm. The controller panel: everything bought here, including the PSU and transformer. Checked baggage (28" case or its own padded box) |
 | Noark **PHS 36T** IP65 enclosure, 36 modules (3 × 12), transparent door, DIN rails included | 1 | 535 × 319 × 144 mm. Too small for the controller panel; becomes the pump-room 230 V box (RCBO, surge protector, phase-failure relay, 2 × BASIC-ZB1GSP). Fits most cabin-bag limits |
 | Ubiquiti **ETH-SP-G2** (`UBI ETH-SPG2`) Ethernet surge protector | 2 | In transit — one at each end of the house ↔ pump-room Cat6; each needs an earth wire |
@@ -43,11 +43,10 @@ terminal.
 
 | Item | Qty to buy | Why |
 |---|---:|---|
-| WAGO **2002-1201** grey terminal | **16** | 37 used + 4 spare = 41; 25 already bought |
+| WAGO **2002-1201** grey terminal | **6** | 37 used + 4 spare = 41; 35 already bought |
 | WAGO **2002-1207** green-yellow PE terminal | **4** | 3 used (1 on row 3, 2 on row 4) + 1 spare |
 | WAGO **2002-1291** end plate | **2** | 3 terminal groups; 2 already bought, plus 1 spare |
 | WAGO **249-117** end stop | **10** | 2 per terminal group and per module row = 12; 4 already bought, plus 2 spare |
-| WAGO **2002-402** 2-way jumper | **10** | 4 used (valve COM, P1+/P2+, +24 V pair, 0 V pair) + 6 for Z1a↔Z1b … Z6a↔Z6b links if the relay module (D) is late; 2 already bought |
 | WAGO **2002-404** 4-way jumper | **1** | DGND bus |
 | Twin ferrules **2 × 1.0 mm²** | 1 pack (50–100) | Only if the crimper kit has none: two wires on one clamp (relay COM daisy-chain, PSU and transformer feeds) |
 | H05V-K 1.0 mm² **grey**, 10 m | 1 | 24 V AC wiring (relay COM chain and valve outputs), so it never mixes with black signal wires |
