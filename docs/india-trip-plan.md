@@ -70,8 +70,10 @@ Shop links and prices: `docs/eu-buying-list.md`.
 - [ ] Run the irrigation spec §14 tests on the bench: valve-before-pump
       order, start check, no-flow, burst, overpressure, sensor fault, RS485
       loss, grid loss and guarded resume, fallback schedule, dose time cap.
-- [ ] Pre-build the 24 V side of the panel and label every terminal to match
-      the spec's I/O map. Carry it as one unit.
+- [ ] Pre-build the controller panel in the PHS 48T (PSU, transformer, fuse,
+      controller, Finders, analog module, relay module (D), field terminals,
+      L/N/PE input terminals) and label every terminal to match the spec's
+      I/O map. Carry it as one unit, transformer packed separately.
 - [ ] Flash both 4CH Pro R3s (`storage_fans_a`, `storage_fans_b`) with
       ESPHome; test each relay.
 - [ ] M5Stack Tough + Scale Kit: assemble under a stiff board, calibrate with
@@ -86,7 +88,8 @@ Shop links and prices: `docs/eu-buying-list.md`.
 
 ### 1.5 Pack
 
-- [ ] Controller panel (pre-built), analog module, signal generator
+- [ ] Controller panel (PHS 48T, pre-built, checked baggage), empty PHS 36T
+      for the 230 V box (cabin), analog module, signal generator
 - [ ] All Sonoff devices, MS01 × 4, RL560 × 4, THR320D × 3, POWR320D,
       SWV-ZF2E, Aqara flood sensor
 - [ ] S2108 and the LoRaWAN kit (set to IN865 before or on arrival)

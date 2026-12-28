@@ -14,7 +14,8 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 | Finder **38.51.7.024.0050** (`FIN 38.51 24V`, 24 V DC interposing relay) | 2 | In transit — 1 for the 7.5 hp start, 1 spare |
 | WAGO **2002-1201** terminal blocks | 25 | In transit |
 | WAGO **2002-1291** end plates / **249-117** end stops / **2002-402** jumpers | 2 / 4 / 2 | In transit |
-| Noark **PHS 36T** IP65 enclosure, 36 modules (3 × 12), transparent door, DIN rails included | 1 | 535 × 319 × 144 mm |
+| Noark **PHS 48T** IP65 enclosure, 48 modules (4 × 12), transparent door, DIN rails included | 1 | Ordered — 664 × 319 × 144 mm. The controller panel: everything bought here, including the PSU and transformer. Checked baggage (28" case or its own padded box) |
+| Noark **PHS 36T** IP65 enclosure, 36 modules (3 × 12), transparent door, DIN rails included | 1 | 535 × 319 × 144 mm. Too small for the controller panel; becomes the pump-room 230 V box (RCBO, surge protector, phase-failure relay, 2 × BASIC-ZB1GSP). Fits most cabin-bag limits |
 | Ubiquiti **ETH-SP-G2** (`UBI ETH-SPG2`) Ethernet surge protector | 2 | In transit — one at each end of the house ↔ pump-room Cat6; each needs an earth wire |
 | zstg 24 V DC plug-in adapter, 5.5 × 2.5 mm, with DC screw socket | 1 | Bench power only; not for the panel |
 | 4–20 mA current loop signal generator, two-wire | 1 | Bench: simulates the pressure sensors |
@@ -39,6 +40,7 @@ bench-tested before February (`docs/india-trip-plan.md`). Everything else on
 |---|---:|---|
 | Wire marker clips 0–9 | 1 set | Amazon.nl, search "wire marker clips 0-9" or "kabelmarkeringen 0-9". Labels every valve & sensor wire cleanly |
 | Waveshare **USB TO RS485 (B)**, industrial, CH343G, USB-A | 1 | Sets the Relay (D) 8CH module's Modbus address (`2`) and turns off input-to-relay linkage from your Windows laptop ([Amazon.nl](https://www.amazon.nl/dp/B0B87YJLJQ)). FT232 adapters are TTL, not RS485 |
+| WAGO **2002-410** 10-way jumpers / **249-117** end stops / **2002-1207** green-yellow PE terminals | 2 / +4 / 2 | Bridges for +24 V, 0 V, DGND and valve COM; end stops for every rail group; PE for the 230 V input and cable shields |
 | WAGO **2002-1201** terminal blocks | +10 | Brings total from 25 → 35 so all 12–13 zone/subzone valves + fertigation + common + 24 V DC + DI1–DI5 + RS485 each get a dedicated terminal block |
 
 ## Check at home

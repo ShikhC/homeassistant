@@ -464,6 +464,14 @@ means it was pulled out; HA notifies.
 
 ### 10.1 Control panel
 
+Two boxes. The **230 V box** (Noark PHS 36T, fitted by the electrician with
+parts bought in India): RCBO, surge protector, phase-failure relay, the two
+BASIC-ZB1GSP kill switches, L/N/PE out. The **controller panel** (Noark PHS
+48T, built and tested in the Netherlands): everything else below, with L/N/PE
+input terminals, so on site the electrician only lands wires on terminals.
+Rows: PSU, transformer, fuse, analog module; controller and Finders; relay
+module (D) and the 230 V input; field terminals above the glands.
+
 230 V (from the inverter circuit) → RCBO/MCB → surge protector → 24 V DC
 PSU (Mean Well HDR-60-24 class) for the controller, the analog module and
 both sensor loops. A separate 24 V AC transformer, 40 VA (Hager ST314 class), feeds the solenoids: up to 2 zones (4 solenoids) plus the fertigation valve held open, with switch-on staggered per zone. Coil budget: the worst moment is 3 coils held while one zone's 2 coils switch on; all 5 held is the steady load. INOVATO 24 V AC coils are quoted at about 3 VA held and up to 6 VA at switch-on (2-way coil: 0.125 A held, 0.25 A inrush; figures from a seller summary, not a datasheet), so about 21 VA worst case and 15 VA steady, about half of 40 VA. Read the label on the coils bought and measure one with a clamp meter at commissioning; a 60 VA transformer is needed only if a coil draws more than about 6 VA held or 10 VA at switch-on. DIN
