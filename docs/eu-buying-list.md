@@ -51,7 +51,7 @@ terminal.
 | WAGO **249-117** end stop | **10** | 2 per terminal group and per module row = 12; 4 already bought, plus 2 spare |
 | WAGO **2002-404** 4-way jumper | **1** | DGND bus |
 | Twin ferrules **2 × 1.0 mm²** | 1 pack (50–100) | Only if the crimper kit has none: two wires on one clamp (relay COM daisy-chain, PSU and transformer feeds) |
-| H05V-K 1.0 mm² **grey**, 10 m | 1 | 24 V AC wiring (relay COM chain and valve outputs), so it never mixes with black signal wires |
+| H05V-K 1.0 mm² in **one unused colour** (white, grey, violet or orange), 10 m | 1 | 24 V AC wiring (relay COM chain and valve outputs), so it never mixes with black signal wires. Not brown, blue, green-yellow, red or black (already taken). Optional: black with an "AC" marker works too |
 | H05V-K 1.0 mm² **brown** and **green-yellow**, 5–10 m each | 1 each | 230 V L inside the panel (with blue for N) and the earth links |
 | IP68 nylon cable gland kit, M16 / M20 / M25, with lock nuts | 1 kit | About 8 entries: valve cable (M25), 230 V feed, starter control cable, Cat6 (M20), 2 × pressure, meter, float (M16). Match the 48T's knockouts when it arrives |
 
